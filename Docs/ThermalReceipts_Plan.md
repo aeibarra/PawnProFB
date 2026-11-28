@@ -199,10 +199,10 @@ Status: **Planned**, **In progress**, **Built** (compiles), **Tested** (printed 
 |---|---|---|---|---|
 | — | TM-T20IV setup (driver, paper, cut) | — | Planned | Ethernet model |
 | — | `ReceiptPrinter` setting | — | Built | uPrinting + Printer Settings screen |
-| 1 | Pawn payment receipt | `RepPrintPayReceipt` | Planned | Letter exists; 80 mm routed, stub |
+| 1 | Pawn payment receipt | `RepPrintPayReceipt` / `PrintLines` | Built | Letter exists; 80 mm built (PrintPaymentReceipt80mm), pending test on the TM-T20IV |
 | 2 | Pawn redeem receipt | (receipt 1) | Planned | Heading + items returned |
-| 3 | Layaway opening receipt | `RepLayawayRcpt` | Planned | Letter exists; 80 mm routed, stub |
-| 4 | Layaway payment receipt | `RepLayawayRcpt` | Planned | Letter exists; 80 mm routed, stub |
+| 3 | Layaway opening receipt | `RepLayawayRcpt` / `PrintLines` | Built | Letter exists; 80 mm built (PrintLayawayReceipt80mm, items, payments, balance, PAID IN FULL), pending test |
+| 4 | Layaway payment receipt | `RepLayawayRcpt` / `PrintLines` | Built | Same receipt as 3 (lists every payment); pending test |
 | 5 | Layaway payoff / pickup | (receipt 4) | Planned | "Paid in full" |
 | 6 | Sales receipt | `PrintLines` | Built | Letter and 80 mm from one set of lines (TDMReports.PrintSaleReceiptLines); reprint says REPRINT; 80 mm to check on the TM-T20IV |
 | 7 | Void receipt | new | Planned | After `VoidSale` |

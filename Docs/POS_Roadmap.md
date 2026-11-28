@@ -22,7 +22,21 @@ Saved 2026-11-27. This is the order agreed for finishing the point-of-sale side 
 | 1 | **Sale ticket history**: list past tickets by date or ticket number, see their lines, reprint, void | No | Built 2026-11-27 ([SaleTickets.pas](../SaleTickets.pas)); to test in the app |
 | 2 | **Payment type on a sale**: Cash / card / check, saved in `SALES.PAY_TYPE_NO` (today always 1 = Cash). End of Day then splits correctly | No | Built 2026-11-28: **Sell Items only** (Paid by list; one type per sale, no reference). Drawer and Quick Sale still save Cash |
 | 3 | **Letter sale receipt**, and the Letter purchase payout receipt (both stubs today) | No | Sale receipt built 2026-11-28 (`PrintLines`, Letter + 80 mm from one set of lines; Print button only, no auto-print). Purchase payout still a stub, waits for a store to ask |
-| 4 | **80 mm layouts**: pawn payment, layaway, sale, purchase payout; End of Day checked on a real roll; auto-cut and cash drawer in the Epson driver | **Yes** | Waiting for the printer |
+| 4 | **80 mm layouts**: pawn payment, layaway, sale, purchase payout; End of Day checked on a real roll; auto-cut and cash drawer in the Epson driver | **Yes** | Built 2026-11-28 (pawn payment, layaway, sale, End of Day); **pending test on the TM-T20IV** (list below). Purchase payout waits for a store |
+
+## Pending test on the TM-T20IV
+
+All four print through `uPrinting.PrintLines` (Windows driver, no ReportBuilder). When the printer arrives:
+
+1. Install the Epson driver on the network, with 80 mm paper and auto-cut (and the cash drawer kick, if wanted). Test from Windows.
+2. Printer Settings: choose it as **Receipt printer (80 mm)** and press **Test**.
+3. Set each one to **80 mm** under Receipt paper (Pawn Payment, Layaway, Sale, End of Day), then print:
+   - [ ] Pawn payment receipt (Clients > Payments > Print Payment Receipt, pawn tab)
+   - [ ] Layaway receipt (Layaway tab > Print Receipt, with a few payments)
+   - [ ] Sale receipt (Sell Items > Print; Sale Tickets > Reprint shows REPRINT)
+   - [ ] End of Day (Reports > End of Day > Print)
+4. Check: the width fits the roll (about 72 mm), the fonts are readable, long descriptions are cut with "...", the cut lands below "Thank you!", and the drawer opens (if set).
+5. Adjust spacing and fonts in one place, `PrintLines`, in `uPrinting.pas`; all four follow.
 
 ## Later, or if the stores ask
 

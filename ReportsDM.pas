@@ -401,11 +401,6 @@ var
 begin
   if not GetPrintTarget(pdPawnPaymentRcpt, T) then
     exit;
-  if T.Thermal then
-    begin
-      PrintPaymentReceipt80mm(PaymentNo, T);
-      exit;
-    end;
 
   DM.RefreshStoreQry;
 
@@ -417,7 +412,10 @@ begin
   qryTranItems.Params.ParamByName('PAYMENT_NO').AsInteger := PaymentNo;
   qryTranItems.Open;
 
-  PrintToTray(RepPrintPayReceipt, T.PrinterName, T.Bin);
+  if T.Thermal then
+    PrintPaymentReceipt80mm(PaymentNo, T)
+  else
+    PrintToTray(RepPrintPayReceipt, T.PrinterName, T.Bin);
 end;
 
 procedure TDMReports.qryInvItemCalcFields(DataSet: TDataSet);
@@ -475,11 +473,6 @@ var
 begin
   if not GetPrintTarget(pdLayawayRcpt, T) then
     exit;
-  if T.Thermal then
-    begin
-      PrintLayawayReceipt80mm(TransactionNo, T);
-      exit;
-    end;
 
   qryLayawayRcpt.Close;
   qryLayawayRcpt.Params.ParamByName('TRANSACTION_NO').AsInteger := TransactionNo;
@@ -494,7 +487,10 @@ begin
 
   ppSubReportPayments.Visible := qryLayawayPayments.RecordCount > 0;
 
-  PrintToTray(RepLayawayRcpt, T.PrinterName, T.Bin);
+  if T.Thermal then
+    PrintLayawayReceipt80mm(TransactionNo, T)
+  else
+    PrintToTray(RepLayawayRcpt, T.PrinterName, T.Bin);
 end;
 
 { A sale ticket (SALES / SALE_LINES, SALE_TICKET_NO), Letter or 80 mm as the
@@ -534,14 +530,155 @@ begin
            'Print');
 end;
 
-procedure TDMReports.PrintPaymentReceipt80mm(PaymentNo: integer; const T: TPrintTarget);
+{ ---- 80 mm receipts (PrintLines) ----------------------------------------- }
+
+procedure AddLine(var Lines: TArray<TPrintLine>; Style: TPrintLineStyle; const Text: string;
+  const Count: string = ''; const Amount: string = '');
+var
+  L: TPrintLine;
 begin
-  ReceiptNotDesigned('80 mm payment receipt', T);
+  L.Style := Style;
+  L.Text := Text;
+  L.Count := Count;
+  L.Amount := Amount;
+  Lines := Lines + [L];
 end;
 
-procedure TDMReports.PrintLayawayReceipt80mm(TransactionNo: integer; const T: TPrintTarget);
+function MoneyText(const C: Currency): string;
 begin
-  ReceiptNotDesigned('80 mm layaway receipt', T);
+  if C < 0 then
+    Result := FormatCurr('-$,0.00', -C)
+  else
+    Result := FormatCurr('$,0.00', C);
+end;
+
+function DateText(F: TField): string;
+begin
+  if F.IsNull then
+    Result := ''
+  else
+    Result := FormatDateTime('mm/dd/yyyy', F.AsDateTime);
+end;
+
+// Address and phone under the store name (PrintLines prints the name).
+procedure AddStoreHeader(var Lines: TArray<TPrintLine>);
+begin
+  if Trim(DM.qryStoreSTORE_ADDR.AsString) <> '' then
+    AddLine(Lines, plCenter, Trim(DM.qryStoreSTORE_ADDR.AsString));
+  if Trim(DM.qryStoreSTORE_CITY_ST_ZIP.AsString) <> '' then
+    AddLine(Lines, plCenter, Trim(DM.qryStoreSTORE_CITY_ST_ZIP.AsString));
+  if Trim(DM.qryStoreSTORE_PHONE.AsString) <> '' then
+    AddLine(Lines, plCenter, FormatPhoneUSA(DM.qryStoreSTORE_PHONE.AsString));
+  AddLine(Lines, plCenter, '');
+end;
+
+{ The 80 mm pawn payment receipt: the same information as the Letter one
+  (RepPrintPayReceipt), from the same queries, opened by PrintPaymentReceipt. }
+procedure TDMReports.PrintPaymentReceipt80mm(PaymentNo: integer; const T: TPrintTarget);
+var
+  Lines: TArray<TPrintLine>;
+  S: string;
+begin
+  Lines := nil;
+  AddStoreHeader(Lines);
+  AddLine(Lines, plCenterBold, 'PAWN PAYMENT RECEIPT');
+  AddLine(Lines, plCenter, 'Ticket No. ' + qryPrnPayReceiptTranTicketNo.AsString);
+  AddLine(Lines, plCenter, 'Payment date ' + DateText(qryPrnPayReceiptPayDate));
+
+  AddLine(Lines, plHeading, 'Customer');
+  AddLine(Lines, plNormal, qryPrnPayReceiptcFullName.AsString);
+  if Trim(qryPrnPayReceiptcCustomerPhones.AsString) <> '' then
+    AddLine(Lines, plNormal, qryPrnPayReceiptcCustomerPhones.AsString);
+  if Trim(qryPrnPayReceiptcCustId.AsString) <> '' then
+    AddLine(Lines, plNormal, 'ID ' + qryPrnPayReceiptcCustId.AsString);
+
+  AddLine(Lines, plHeading, 'Pawn');
+  AddLine(Lines, plNormal, 'Pawn date', '', DateText(qryPrnPayReceiptTranDate));
+  AddLine(Lines, plNormal, 'Pawn amount', '', MoneyText(qryPrnPayReceiptTranPawnAmount.AsCurrency));
+  if not qryTranItems.IsEmpty then
+    begin
+      AddLine(Lines, plHeading, 'Items', 'Qty');
+      qryTranItems.First;
+      while not qryTranItems.Eof do
+        begin
+          S := Trim(qryTranItemsDescription.AsString);
+          if qryTranItemsKT.AsFloat > 0 then
+            S := S + ' ' + FormatFloat('0.##', qryTranItemsKT.AsFloat) + 'K';
+          if qryTranItemsWeight.AsFloat > 0 then
+            S := S + ' ' + FormatFloat('0.##', qryTranItemsWeight.AsFloat) + qryTranItemsWUnit.AsString;
+          AddLine(Lines, plNormal, S, IntToStr(qryTranItemsInvItemCount.AsInteger));
+          qryTranItems.Next;
+        end;
+    end;
+
+  AddLine(Lines, plHeading, 'Payment');
+  AddLine(Lines, plNormal, 'Interest', '', MoneyText(qryPrnPayReceiptPayInterest.AsCurrency));
+  AddLine(Lines, plNormal, 'Principal', '', MoneyText(qryPrnPayReceiptPayPrincipal.AsCurrency));
+  AddLine(Lines, plTotal, 'AMOUNT PAID', '', MoneyText(qryPrnPayReceiptPayAmount.AsCurrency));
+  AddLine(Lines, plNormal, 'Principal balance', '', MoneyText(qryPrnPayReceiptPrincBalance.AsCurrency));
+  if qryPrnPayReceiptPrincBalance.AsCurrency > 0 then
+    AddLine(Lines, plNormal, 'Next payment due', '', DateText(qryPrnPayReceiptcDueDate));
+  AddLine(Lines, plCenter, '');
+  AddLine(Lines, plCenter, 'Thank you!');
+
+  PrintLines(T, 'Pawn Payment Receipt', [DM.qryStoreSTORE_NAME.AsString], Lines);
+end;
+
+{ The 80 mm layaway receipt: the same information as the Letter one
+  (RepLayawayRcpt): items, tax and total, every payment so far, and the
+  balance. Queries opened by PrintLAYAWAYReceipt; LayawayBalance set there. }
+procedure TDMReports.PrintLayawayReceipt80mm(TransactionNo: integer; const T: TPrintTarget);
+var
+  Lines: TArray<TPrintLine>;
+  Paid: Currency;
+begin
+  Lines := nil;
+  qryLayawayRcpt.First;
+  AddStoreHeader(Lines);
+  AddLine(Lines, plCenterBold, 'LAYAWAY RECEIPT');
+  AddLine(Lines, plCenter, 'Layaway No. ' + qryLayawayRcptTranTicketNo.AsString);
+  AddLine(Lines, plCenter, 'Date ' + DateText(qryLayawayRcptTranDate));
+  if LayawayBalance <= 0 then
+    AddLine(Lines, plCenterBold, 'PAID IN FULL');
+
+  AddLine(Lines, plHeading, 'Customer');
+  AddLine(Lines, plNormal, qryLayawayRcptcCustName.AsString);
+  if Trim(qryLayawayRcptcFPhone.AsString) <> '' then
+    AddLine(Lines, plNormal, qryLayawayRcptcFPhone.AsString);
+
+  AddLine(Lines, plHeading, 'Items', '', 'Price');
+  while not qryLayawayRcpt.Eof do
+    begin
+      AddLine(Lines, plNormal, Trim(qryLayawayRcptItemDescription.AsString), '',
+              MoneyText(qryLayawayRcptUnitPrice.AsCurrency));
+      qryLayawayRcpt.Next;
+    end;
+  qryLayawayRcpt.First;
+  AddLine(Lines, plHeading, 'Subtotal', '', MoneyText(qryLayawayRcptTranPawnAmount.AsCurrency));
+  AddLine(Lines, plNormal, 'Tax', '', MoneyText(qryLayawayRcptTranSalesTax.AsCurrency));
+  AddLine(Lines, plTotal, 'TOTAL', '', MoneyText(qryLayawayRcptTotalAmount.AsCurrency));
+
+  Paid := 0;
+  if not qryLayawayPayments.IsEmpty then
+    begin
+      AddLine(Lines, plHeading, 'Payments', '', 'Amount');
+      qryLayawayPayments.First;
+      while not qryLayawayPayments.Eof do
+        begin
+          AddLine(Lines, plNormal, DateText(qryLayawayPaymentsPayDate), '',
+                  MoneyText(qryLayawayPaymentsPayAmount.AsCurrency));
+          Paid := Paid + qryLayawayPaymentsPayAmount.AsCurrency;
+          qryLayawayPayments.Next;
+        end;
+      AddLine(Lines, plNormal, 'Total paid', '', MoneyText(Paid));
+    end;
+  AddLine(Lines, plTotal, 'BALANCE', '', MoneyText(LayawayBalance));
+  if (LayawayBalance > 0) and not qryLayawayRcptTranMaturity.IsNull then
+    AddLine(Lines, plNormal, 'Pay in full by', '', DateText(qryLayawayRcptTranMaturity));
+  AddLine(Lines, plCenter, '');
+  AddLine(Lines, plCenter, 'Thank you!');
+
+  PrintLines(T, 'Layaway Receipt', [DM.qryStoreSTORE_NAME.AsString], Lines);
 end;
 
 procedure TDMReports.PrintPurchasePayoutLetter(PaymentNo: integer; const T: TPrintTarget);

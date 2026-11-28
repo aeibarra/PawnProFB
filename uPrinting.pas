@@ -86,8 +86,8 @@ const
   // TDMReports that print nothing and say so. Shown in Printer Settings.
   // Flip an entry when its layout is designed.
   ReceiptVersionDesigned: array[TReceiptDoc, TReceiptPaper] of boolean =
-    ((True,  False),    // pawn payment: Letter, 80 mm
-     (True,  False),    // layaway
+    ((True,  True),     // pawn payment: Letter, 80 mm (80 mm: PrintLines, to check on the TM-T20IV)
+     (True,  True),     // layaway (80 mm: PrintLines, to check on the TM-T20IV)
      (False, False),    // purchase payout
      (True,  True),     // sale (PrintLines; 80 mm still to check on the TM-T20IV)
      (True,  True));    // end of day (PrintLines, no ReportBuilder layout)
