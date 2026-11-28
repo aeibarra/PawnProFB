@@ -3,8 +3,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
   Top = 182
   BorderStyle = bsDialog
   Caption = 'Printer Settings'
-  ClientHeight = 772
-  ClientWidth = 940
+  ClientHeight = 868
+  ClientWidth = 935
   Color = clBtnFace
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
@@ -1950,13 +1950,11 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
   TextHeight = 21
   object GroupBox1: TGroupBox
     AlignWithMargins = True
-    Left = 3
-    Top = 696
-    Width = 934
+    Left = 1
+    Top = 788
+    Width = 927
     Height = 73
-    Align = alBottom
     TabOrder = 3
-    ExplicitTop = 592
     object btnSave: TBitBtn
       Left = 653
       Top = 15
@@ -1987,36 +1985,35 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
     end
   end
   object gbThisPC: TGroupBox
-    Left = 12
-    Top = 8
-    Width = 916
-    Height = 280
+    AlignWithMargins = True
+    Left = 1
+    Top = 0
+    Width = 927
+    Height = 328
     Caption = 'Printers on this PC'
     TabOrder = 0
     object lblHdrPrinter: TLabel
-      Left = 260
-      Top = 26
-      Width = 230
-      Height = 21
-      AutoSize = False
+      Left = 206
+      Top = 30
+      Width = 43
+      Height = 20
       Caption = 'Printer'
       Font.Charset = ANSI_CHARSET
       Font.Color = clGrayText
-      Font.Height = -13
+      Font.Height = -15
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
     end
     object lblHdrTray: TLabel
-      Left = 600
-      Top = 26
-      Width = 230
-      Height = 21
-      AutoSize = False
+      Left = 546
+      Top = 31
+      Width = 27
+      Height = 20
       Caption = 'Tray'
       Font.Charset = ANSI_CHARSET
       Font.Color = clGrayText
-      Font.Height = -13
+      Font.Height = -15
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
@@ -2024,45 +2021,96 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
     object lblPagePrinter: TLabel
       Left = 16
       Top = 56
-      Width = 230
+      Width = 157
       Height = 21
-      AutoSize = False
-      Caption = 'Page printer (Letter):'
+      Caption = 'Police Report printer:'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -16
+      Font.Name = 'Segoe UI Semibold'
+      Font.Style = [fsBold]
+      ParentFont = False
     end
     object lblLetterRcpt: TLabel
       Left = 16
-      Top = 100
-      Width = 230
+      Top = 152
+      Width = 111
       Height = 21
-      AutoSize = False
       Caption = 'Letter receipts:'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -16
+      Font.Name = 'Segoe UI Semibold'
+      Font.Style = [fsBold]
+      ParentFont = False
     end
     object lblReceiptPrinter: TLabel
       Left = 16
-      Top = 144
-      Width = 230
+      Top = 196
+      Width = 178
       Height = 21
-      AutoSize = False
       Caption = 'Receipt printer (80 mm):'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -16
+      Font.Name = 'Segoe UI Semibold'
+      Font.Style = [fsBold]
+      ParentFont = False
     end
     object lblEnvelopePrinter: TLabel
       Left = 16
-      Top = 188
-      Width = 230
+      Top = 240
+      Width = 165
       Height = 21
-      AutoSize = False
       Caption = 'Envelope label printer:'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -16
+      Font.Name = 'Segoe UI Semibold'
+      Font.Style = [fsBold]
+      ParentFont = False
     end
-    object lblDotMatrix: TLabel
+    object lblTagPrinter: TLabel
       Left = 16
-      Top = 232
-      Width = 230
+      Top = 284
+      Width = 121
       Height = 21
-      AutoSize = False
-      Caption = 'Dot-matrix printer:'
+      Caption = 'Item tag printer:'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -16
+      Font.Name = 'Segoe UI Semibold'
+      Font.Style = [fsBold]
+      ParentFont = False
+    end
+    object lblPoliceForm: TLabel
+      Left = 108
+      Top = 99
+      Width = 86
+      Height = 21
+      Caption = 'Police form:'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -16
+      Font.Name = 'Segoe UI Semibold'
+      Font.Style = [fsBold, fsItalic]
+      ParentFont = False
+    end
+    object lblLaserCopies: TLabel
+      Left = 688
+      Top = 99
+      Width = 91
+      Height = 21
+      Caption = 'Laser copies:'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -16
+      Font.Name = 'Segoe UI Semibold'
+      Font.Style = [fsBold, fsItalic]
+      ParentFont = False
     end
     object cbPagePrinter: TComboBox
-      Left = 260
+      Left = 206
       Top = 52
       Width = 330
       Height = 29
@@ -2071,7 +2119,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       OnChange = cbPagePrinterChange
     end
     object cbPagePrinterBin: TComboBox
-      Left = 600
+      Left = 546
       Top = 52
       Width = 190
       Height = 29
@@ -2080,13 +2128,13 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       OnChange = SettingChange
     end
     object btnTestPage: TRzBitBtn
-      Left = 802
+      Left = 748
       Top = 50
       Width = 100
       Height = 33
       Hint = 
-        'Print a test page on this printer (default tray). Police forms (' +
-        'laser) and Letter receipts'
+        'Print a test page on this printer (default tray). Police form (l' +
+        'aser or dot-matrix) and Letter receipts'
       Caption = 'Test'
       ParentShowHint = False
       ShowHint = True
@@ -2099,8 +2147,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       Spacing = -10
     end
     object cbLetterRcptPrinter: TComboBox
-      Left = 260
-      Top = 96
+      Left = 206
+      Top = 148
       Width = 330
       Height = 29
       Style = csDropDownList
@@ -2108,8 +2156,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       OnChange = cbLetterRcptPrinterChange
     end
     object cbLetterRcptBin: TComboBox
-      Left = 600
-      Top = 96
+      Left = 546
+      Top = 148
       Width = 190
       Height = 29
       Style = csDropDownList
@@ -2117,8 +2165,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       OnChange = SettingChange
     end
     object btnTestLetterRcpt: TRzBitBtn
-      Left = 802
-      Top = 94
+      Left = 748
+      Top = 146
       Width = 100
       Height = 33
       Hint = 
@@ -2136,8 +2184,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       Spacing = -10
     end
     object cbReceiptPrinter: TComboBox
-      Left = 260
-      Top = 140
+      Left = 206
+      Top = 192
       Width = 330
       Height = 29
       Style = csDropDownList
@@ -2145,8 +2193,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       OnChange = SettingChange
     end
     object btnTestReceipt: TRzBitBtn
-      Left = 802
-      Top = 138
+      Left = 748
+      Top = 190
       Width = 100
       Height = 33
       Hint = 
@@ -2164,17 +2212,26 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       Spacing = -10
     end
     object cbEnvelopePrinter: TComboBox
-      Left = 260
-      Top = 184
+      Left = 206
+      Top = 236
       Width = 330
       Height = 29
       Style = csDropDownList
       TabOrder = 8
       OnChange = SettingChange
     end
+    object cbTagPrinter: TComboBox
+      Left = 206
+      Top = 280
+      Width = 330
+      Height = 29
+      Style = csDropDownList
+      TabOrder = 10
+      OnChange = SettingChange
+    end
     object btnTestEnvelope: TRzBitBtn
-      Left = 802
-      Top = 182
+      Left = 748
+      Top = 234
       Width = 100
       Height = 33
       Hint = 
@@ -2191,23 +2248,14 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       Margin = 15
       Spacing = -10
     end
-    object cbDotMatrixPrinter: TComboBox
-      Left = 260
-      Top = 228
-      Width = 330
-      Height = 29
-      Style = csDropDownList
-      TabOrder = 10
-      OnChange = SettingChange
-    end
-    object btnTestDotMatrix: TRzBitBtn
-      Left = 802
-      Top = 226
+    object btnTestTag: TRzBitBtn
+      Left = 748
+      Top = 278
       Width = 100
       Height = 33
       Hint = 
-        'Print a test page on this printer (default tray). Police form on' +
-        ' a dot-matrix printer (10-0920 / 10-0924)'
+        'Print a test page on this printer. Jewelry price tags (barbell l' +
+        'abels), e.g. a Zebra thermal-transfer printer'
       Caption = 'Test'
       ParentShowHint = False
       ShowHint = True
@@ -2219,59 +2267,174 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       Margin = 15
       Spacing = -10
     end
-  end
-  object gbStore: TGroupBox
-    Left = 12
-    Top = 296
-    Width = 916
-    Height = 100
-    Caption = 'Store settings (all PCs)'
-    TabOrder = 1
-    object lblPoliceForm: TLabel
-      Left = 16
-      Top = 44
-      Width = 81
-      Height = 21
-      Caption = 'Police form:'
-    end
-    object lblLaserCopies: TLabel
-      Left = 680
-      Top = 44
-      Width = 88
-      Height = 21
-      Caption = 'Laser copies:'
-    end
     object cbTypeOfPoliceReport: TRzComboBox
-      Left = 140
-      Top = 40
-      Width = 520
+      Left = 206
+      Top = 97
+      Width = 463
       Height = 29
       Style = csDropDownList
-      TabOrder = 0
+      TabOrder = 12
       OnChange = cbTypeOfPoliceReportChange
     end
     object edLaserCopies: TRzSpinEdit
-      Left = 790
-      Top = 40
-      Width = 60
+      Left = 786
+      Top = 97
+      Width = 62
       Height = 29
       Max = 100.00000000000000000
+      TabOrder = 13
+    end
+  end
+  object gbStore: TGroupBox
+    AlignWithMargins = True
+    Left = 1
+    Top = 336
+    Width = 927
+    Height = 161
+    Caption = 'Store settings (all PCs)'
+    TabOrder = 1
+    object lblReceiptPaper: TLabel
+      Left = 29
+      Top = 31
+      Width = 98
+      Height = 21
+      Caption = 'Receipt paper:'
+    end
+    object lblPaperPayment: TLabel
+      Left = 63
+      Top = 62
+      Width = 104
+      Height = 21
+      Caption = 'Pawn Payment:'
+    end
+    object lblPaperLayaway: TLabel
+      Left = 510
+      Top = 62
+      Width = 63
+      Height = 21
+      Caption = 'Layaway:'
+    end
+    object lblPaperPurchase: TLabel
+      Left = 306
+      Top = 62
+      Width = 66
+      Height = 21
+      Caption = 'Purchase:'
+    end
+    object lblPaperSale: TLabel
+      Left = 135
+      Top = 116
+      Width = 32
+      Height = 21
+      Caption = 'Sale:'
+    end
+    object lblPaperEOD: TLabel
+      Left = 294
+      Top = 118
+      Width = 78
+      Height = 21
+      Caption = 'End of Day:'
+    end
+    object cbPaperPayment: TComboBox
+      Left = 175
+      Top = 58
+      Width = 100
+      Height = 29
+      Hint = 'Which version of this receipt the store prints'
+      Style = csDropDownList
+      ItemIndex = 0
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 0
+      Text = 'Letter'
+      OnChange = SettingChange
+      Items.Strings = (
+        'Letter'
+        '80 mm')
+    end
+    object cbPaperLayaway: TComboBox
+      Left = 579
+      Top = 58
+      Width = 100
+      Height = 29
+      Hint = 'Which version of this receipt the store prints'
+      Style = csDropDownList
+      ItemIndex = 0
+      ParentShowHint = False
+      ShowHint = True
       TabOrder = 1
+      Text = 'Letter'
+      OnChange = SettingChange
+      Items.Strings = (
+        'Letter'
+        '80 mm')
+    end
+    object cbPaperPurchase: TComboBox
+      Left = 381
+      Top = 58
+      Width = 100
+      Height = 29
+      Hint = 'Which version of this receipt the store prints'
+      Style = csDropDownList
+      ItemIndex = 0
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 2
+      Text = 'Letter'
+      OnChange = SettingChange
+      Items.Strings = (
+        'Letter'
+        '80 mm')
+    end
+    object cbPaperSale: TComboBox
+      Left = 175
+      Top = 112
+      Width = 100
+      Height = 29
+      Hint = 'Which version of this receipt the store prints'
+      Style = csDropDownList
+      ItemIndex = 0
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 3
+      Text = 'Letter'
+      OnChange = SettingChange
+      Items.Strings = (
+        'Letter'
+        '80 mm')
+    end
+    object cbPaperEOD: TComboBox
+      Left = 381
+      Top = 114
+      Width = 100
+      Height = 29
+      Hint = 'Which version of this receipt the store prints'
+      Style = csDropDownList
+      ItemIndex = 0
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 4
+      Text = 'Letter'
+      OnChange = SettingChange
+      Items.Strings = (
+        'Letter'
+        '80 mm')
     end
   end
   object gbWhere: TGroupBox
-    Left = 12
-    Top = 404
-    Width = 916
-    Height = 286
+    AlignWithMargins = True
+    Left = 1
+    Top = 503
+    Width = 927
+    Height = 281
     Caption = 'What prints where on this PC'
     TabOrder = 2
     object lvWhere: TListView
       AlignWithMargins = True
       Left = 5
       Top = 26
-      Width = 906
-      Height = 255
+      Width = 917
+      Height = 250
       Align = alClient
       Columns = <
         item
@@ -2287,7 +2450,6 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       TabOrder = 0
       TabStop = False
       ViewStyle = vsReport
-      ExplicitHeight = 149
     end
   end
 end

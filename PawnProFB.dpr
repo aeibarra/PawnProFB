@@ -116,7 +116,9 @@ uses
   ReceiveStock in 'ReceiveStock.pas' {frmReceiveStock},
   EditStockReceipt in 'EditStockReceipt.pas' {frmEditStockReceipt},
   EnterRcvItem in 'EnterRcvItem.pas' {frmEnterRcvItem},
-  uSaleTicket in 'uSaleTicket.pas';
+  uSaleTicket in 'uSaleTicket.pas',
+  EndOfDay in 'EndOfDay.pas' {frmEndOfDay},
+  SaleTickets in 'SaleTickets.pas' {frmSaleTickets};
 
 {$R *.RES}
 

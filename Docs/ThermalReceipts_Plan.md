@@ -29,9 +29,10 @@ Update the **Tracker** table as each one moves forward.
   - The cut, and the cash-drawer kick, are first set in the Epson driver.
   - If the driver turns out unreliable for either, the app sends raw ESC/POS commands for just those two.
 - **Printer settings** ([uPrinting.pas](../uPrinting.pas), built 2026-11-25):
-  - Each PC sets up printers, not documents: page printer, Letter receipts (optional printer/tray), **receipt printer (80 mm)**, envelope label, dot-matrix.
-  - A receipt prints its 80 mm layout on the receipt printer; with no receipt printer, or no 80 mm layout yet, its Letter layout on the page printer.
-  - To make a receipt use its 80 mm layout: set its `HasThermalLayout` entry in `uPrinting`, and pick the report from `T.Thermal` in its print procedure.
+  - Each PC sets up printers, not documents: page printer, Letter receipts (optional printer/tray), **receipt printer (80 mm)**, envelope label, item tag. The police form goes to the page printer, which is the dot-matrix printer at a store using a dot-matrix form.
+  - Every receipt has **two versions, Letter and 80 mm**. The store chooses per receipt which one it uses (Printer Settings > Store settings > Receipt paper; APP_STATE `RCPT_PAPER_PAYMENT` / `_LAYAWAY` / `_SALE`, default Letter), because some stores keep their regular printers.
+  - A receipt set to 80 mm prints on the PC's receipt printer; a PC without one prints the Letter version.
+  - Versions not designed yet are stubs in `TDMReports` (`Print*80mm`, `PrintSaleReceiptLetter`) that print nothing and say so. When a layout is designed: put the real print in its stub and flip its entry in `uPrinting.ReceiptVersionDesigned`.
 - **Reprint:** every receipt can be printed again. A reprint says **REPRINT** and its print date, so it can't be passed off as the original.
 - **Language:** receipts print in English, the language of record for US stores. The multilanguage plan translates only what is shown on screen.
 
@@ -122,23 +123,30 @@ Update the **Tracker** table as each one moves forward.
   - void date
 - **To do:** an 80 mm layout, printed after a void (from the drawer's Undo Sale or from the history screen).
 
-### 8. Purchase payout slip — new, optional
+### 8. Purchase payout slip — new
 
-- When the store buys from a customer: a short slip with the amount paid out and the items.
+- When the store buys from a customer: a slip for a payment on the purchase, i.e. money paid out to the seller.
+- **Content:** customer, purchase ticket, items, amount paid out, signature line.
 - It goes **alongside** the purchase ticket (the police form), never instead of it.
-- **To do:** ask the stores whether they want it.
+- **Routed** (`pdPurchasePayoutRcpt`, Receipt paper "Purchase"); both versions are stubs (`TDMReports.PrintPurchasePayoutLetter` / `PrintPurchasePayout80mm`).
+- **To do:** design the Letter and 80 mm layouts.
 
-### 9. End-of-day cash summary — new, optional
+### Payments tab: one button for the three transaction types
 
-- The closing report for the cash drawer, for one day (or one shift).
+The Clients screen's **Print Payment Receipt** (Payments tab) prints the selected payment's receipt for whichever transaction tab is open, mapped by `uPrinting.PaymentReceiptDoc`: Pawn → pawn payment receipt (1), Purchase → payout slip (8), Layaway → the layaway receipt (3/4, the same as the Layaway tab's Print Receipt). It shows only when this PC can print that receipt.
+
+### 9. End of Day — built 2026-11-27
+
+- The closing report for the cash drawer, for one calendar day: main toolbar, Reports, **End of Day** ([EndOfDay.pas](../EndOfDay.pas)). On screen, and printed in Letter or 80 mm (Receipt paper > End of Day).
 - **Content:**
-  - new pawn loans (money out)
-  - pawn payments (principal and interest)
-  - layaway payments
-  - sales (and voids)
-  - purchase payouts (money out)
-  - **expected cash in the drawer**
-- **To do:** ask the stores whether they want it. Define the day or shift boundary, and decide whether opening cash is entered.
+  - **Sales:** tickets dated that day (also ones voided later), subtotal, discounts, tax, by payment type
+  - **Refunds:** tickets voided that day, whatever day they were sold
+  - **Payments received:** pawn payments (interest and principal), layaway payments
+  - **Money out:** new pawn loans, purchases (`TRAN_PAWN_AMOUNT`, not voided, as in the Purchases report)
+  - **Expected cash** = cash sales - cash refunds + pawn and layaway payments - new loans - purchases
+- Pawn and layaway payments count as cash: no screen records a payment method (`PAYMENTS.PAY_METHOD` is always 1). Payments recorded on a purchase are only noted, not counted.
+- Report only: no opening cash or counted cash is entered or saved. If the stores want Over / Short, that needs a small table (schema change).
+- Prints through `uPrinting.PrintLines` (the Windows driver, no ReportBuilder layout), so both versions are real.
 
 ### 10. Jewelry price tags — new, on a separate label printer
 
@@ -163,7 +171,7 @@ Update the **Tracker** table as each one moves forward.
 - **To do:**
   - ask Richard which label printer and tag size he uses (usually on the roll's box)
   - ask the stores whether the price prints on the tag
-  - add a `TagPrinter` setting
+  - ~~add a `TagPrinter` setting~~ done 2026-11-26: "Item tag printer" row in Printer Settings (`pdPriceTag` in uPrinting; `PriceTagDesigned` is False until the tags print)
   - build the tag layout and wire up the two buttons (selected items / one item)
 
 ## Not on the thermal printer
@@ -191,15 +199,15 @@ Status: **Planned**, **In progress**, **Built** (compiles), **Tested** (printed 
 |---|---|---|---|---|
 | — | TM-T20IV setup (driver, paper, cut) | — | Planned | Ethernet model |
 | — | `ReceiptPrinter` setting | — | Built | uPrinting + Printer Settings screen |
-| 1 | Pawn payment receipt | `RepPrintPayReceipt` | Planned | Exists, Letter size |
+| 1 | Pawn payment receipt | `RepPrintPayReceipt` | Planned | Letter exists; 80 mm routed, stub |
 | 2 | Pawn redeem receipt | (receipt 1) | Planned | Heading + items returned |
-| 3 | Layaway opening receipt | `RepLayawayRcpt` | Planned | Exists, Letter size |
-| 4 | Layaway payment receipt | `RepLayawayRcpt` | Planned | Exists, Letter size |
+| 3 | Layaway opening receipt | `RepLayawayRcpt` | Planned | Letter exists; 80 mm routed, stub |
+| 4 | Layaway payment receipt | `RepLayawayRcpt` | Planned | Letter exists; 80 mm routed, stub |
 | 5 | Layaway payoff / pickup | (receipt 4) | Planned | "Paid in full" |
-| 6 | Sales receipt | new | Planned | With ticket history + reprint |
+| 6 | Sales receipt | new | Planned | Letter and 80 mm routed, both stubs; Sell Items Print button wired |
 | 7 | Void receipt | new | Planned | After `VoidSale` |
-| 8 | Purchase payout slip | new | Optional | Ask the stores |
-| 9 | End-of-day cash summary | new | Optional | Ask the stores |
+| 8 | Purchase payout slip | new | Planned | Routed; Letter and 80 mm both stubs; Payments tab button |
+| 9 | End of Day | `PrintLines` | Built | Letter and 80 mm; not yet printed on the TM-T20IV |
 | 10 | Jewelry price tags | new | Planned | Label printer, not the TM-T20IV; ask Richard for his printer and tag size |
 
 ## Open questions

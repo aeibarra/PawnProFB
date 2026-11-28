@@ -1,8 +1,8 @@
 ﻿unit SellItems;
 
 { "Sell Items" screen -- moves For Sale items to Sold until the POS exists.
-  Cash sale, no customer. The 80 mm receipt is still to be built (see
-  Docs/ThermalReceipts_Plan.md); its Print button is already in place.
+  Cash sale, no customer. Print reprints the ticket's receipt; its Letter
+  and 80 mm layouts are still to be designed (Docs/ThermalReceipts_Plan.md).
 
   Left: every item currently For Sale (INV_ITEM_STATUS 'S', not sold), from
   purchases, defaulted pawns and supplier stock, narrowed by barcode /
@@ -36,6 +36,7 @@ type
     lblFind: TLabel;
     edFind: TEdit;
     btnFind: TRzBitBtn;
+    btnTickets: TRzBitBtn;
     pnLists: TPanel;
     gbForSale: TGroupBox;
     gridForSale: TDBGrid;
@@ -75,6 +76,10 @@ type
     btnCompleteSale: TRzBitBtn;
     btnPrintSalesReceipt: TRzBitBtn;
     lblRcptNo: TLabel;
+    lblCashReceived: TLabel;
+    lblChangeCaption: TLabel;
+    lblChange: TLabel;
+    edCashReceived: TRzNumericEdit;
     procedure FormCreate(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
@@ -88,23 +93,28 @@ type
     procedure gridSaleKeyPress(Sender: TObject; var Key: Char);
     procedure gridSaleExit(Sender: TObject);
     procedure DiscountChange(Sender: TObject);
+    procedure CashReceivedChange(Sender: TObject);
     procedure btnCompleteSaleClick(Sender: TObject);
     procedure btnNewSaleClick(Sender: TObject);
     procedure btnCloseClick(Sender: TObject);
+    procedure btnTicketsClick(Sender: TObject);
     procedure btnToggleSaleClick(Sender: TObject);
     procedure btnPrintSalesReceiptClick(Sender: TObject);
     procedure dsForSaleDataChange(Sender: TObject; Field: TField);
   private
     // The open sale, shared rules with the Items screen's drawer.
     FTicket: TSaleTicket;
+    // The sale total as last shown (tax included), for the change.
+    FSaleTotal: Currency;
     procedure OpenForSale(const AFind: string; LocateItemNo: integer = 0);
     procedure ApplyInSaleFilter(LocateItemNo: integer = 0);
     procedure qryForSaleFilterInSale(DataSet: TDataSet; var Accept: Boolean);
     function AddCurrentForSaleItem: boolean;
     procedure SaleChanged(Sender: TObject);
-    procedure PostSaleEdit;
+    function PostSaleEdit: boolean;
     procedure WMPostSaleEdit(var Msg: TMessage); message WM_POST_SALE_EDIT;
     procedure RecalcTotals;
+    procedure UpdateChange;
     procedure UpdateSaleLock;
     procedure UpdateSaleButtons;
   public
@@ -131,7 +141,7 @@ implementation
 
 {$R *.dfm}
 
-uses PawnDM, PawnGlobal, uPawnDialogs, SearchClient, Inventory;
+uses PawnDM, PawnGlobal, uPawnDialogs, SearchClient, Inventory, ReportsDM, SaleTickets;
 
 const
   ForSaleSQL =
@@ -195,6 +205,13 @@ begin
   // create a second instance while this one is still being released.
   if frmSellItems = Self then
     frmSellItems := nil;
+end;
+
+{ The sale ticket history. Modal when this screen is (the Items screen's
+  copy), so it is not left behind a modal window. }
+procedure TfrmSellItems.btnTicketsClick(Sender: TObject);
+begin
+  ShowSaleTickets(not Modeless);
 end;
 
 procedure TfrmSellItems.btnCloseClick(Sender: TObject);
@@ -394,13 +411,27 @@ end;
   so the grid first writes the editor's text into the field. }
 procedure TfrmSellItems.gridSaleKeyPress(Sender: TObject; var Key: Char);
 begin
+  // WParam 1: this Enter closes a price being edited (the grid has not yet
+  // toggled its editor here), so after the post the cursor moves on.
   if Key = #13 then
-    PostMessage(Handle, WM_POST_SALE_EDIT, 0, 0);
+    PostMessage(Handle, WM_POST_SALE_EDIT, Ord(gridSale.EditorMode), 0);
 end;
 
+{ Enter that finishes a price (typed, or an open editor closed) saves it and
+  goes to the next item's Sale Price, ready to type; on the last item the
+  cursor stays. A bad value stays in edit to be corrected. }
 procedure TfrmSellItems.WMPostSaleEdit(var Msg: TMessage);
+var
+  WasEditing: boolean;
 begin
-  PostSaleEdit;
+  WasEditing := (Msg.WParam = 1) or (clnSale.State in dsEditModes);
+  if not PostSaleEdit or not WasEditing or gridSale.ReadOnly then
+    exit;
+  if FTicket.NextLine and gridSale.Focused then
+    begin
+      gridSale.SelectedField := clnSale.FieldByName('SALE_PRICE');
+      gridSale.EditorMode := True;
+    end;
 end;
 
 // Leaving the grid (e.g. clicking the discount) also saves a price being typed.
@@ -411,11 +442,12 @@ begin
   PostSaleEdit;
 end;
 
-procedure TfrmSellItems.PostSaleEdit;
+function TfrmSellItems.PostSaleEdit: boolean;
 var
   Err: string;
 begin
-  if not FTicket.PostPendingEdit(Err) then
+  Result := FTicket.PostPendingEdit(Err);
+  if not Result then
     PawnWarn(Err, 'Sell Items', Self);
 end;
 
@@ -434,6 +466,40 @@ end;
 procedure TfrmSellItems.DiscountChange(Sender: TObject);
 begin
   RecalcTotals;
+end;
+
+procedure TfrmSellItems.CashReceivedChange(Sender: TObject);
+begin
+  UpdateChange;
+end;
+
+{ Cash received / change: a counter aid only, nothing is saved. Usable while
+  the sale has a total above zero (also on the completed ticket, while the
+  customer is still at the counter). Not enough cash shows what is missing,
+  in red. }
+procedure TfrmSellItems.UpdateChange;
+var
+  HasTotal: boolean;
+  Cash: Currency;
+begin
+  HasTotal := FSaleTotal > 0;
+  lblCashReceived.Enabled := HasTotal;
+  edCashReceived.Enabled := HasTotal;
+  lblChangeCaption.Enabled := HasTotal;
+
+  Cash := edCashReceived.Value;
+  if not HasTotal or (Cash <= 0) then
+    lblChange.Caption := ''
+  else if Cash >= FSaleTotal then
+    begin
+      lblChange.Font.Color := clGreen;
+      lblChange.Caption := FormatCurr('$,0.00', Cash - FSaleTotal);
+    end
+  else
+    begin
+      lblChange.Font.Color := clRed;
+      lblChange.Caption := 'Short ' + FormatCurr('$,0.00', FSaleTotal - Cash);
+    end;
 end;
 
 { Totals (rules in TSaleTicket.Totals). An out-of-range discount shows in red. }
@@ -456,6 +522,8 @@ begin
     lblDiscountAmt.Caption := FormatCurr('-$,0.00', T.Discount);
   lblTax.Caption := FormatCurr('$,0.00', T.Tax);
   lblTotal.Caption := FormatCurr('$,0.00', T.Total);
+  FSaleTotal := T.Total;
+  UpdateChange;
   lblSaleCount.Caption := IntToStr(FTicket.Count);
   btnCompleteSale.Enabled := not FTicket.Completed and (FTicket.Count > 0);
   UpdateSaleButtons;
@@ -525,6 +593,7 @@ begin
   // The other Sell Items copy (toolbar vs. the Items screen's) too.
   if frmSellItems <> Self then
     RefreshSellItemsScreen;
+  RefreshSaleTicketsScreen;
 
   UpdateSaleLock;
   RefreshForSale;
@@ -536,6 +605,7 @@ procedure TfrmSellItems.btnNewSaleClick(Sender: TObject);
 begin
   FTicket.Clear;
   edDiscount.Value := 0;
+  edCashReceived.Value := 0;
   cbDiscountType.ItemIndex := 0;
   edSoldDate.Date := Date;
   edFind.Clear;
@@ -609,16 +679,13 @@ begin
     gridSale.SetFocus;
 end;
 
-{ Prints the completed ticket's receipt again (out of paper, paper jam).
-  The 80 mm sales receipt is not built yet (Docs/ThermalReceipts_Plan.md,
-  receipt 6): when it is, Complete Sale prints it automatically and this
-  button calls the same routine with FTicket.TicketNo. }
+{ Prints the completed ticket's receipt again (out of paper, paper jam), in
+  the version the store chose (Letter or 80 mm, Printer Settings). Both
+  versions are still stubs that say so (TDMReports.PrintSaleReceipt). }
 procedure TfrmSellItems.btnPrintSalesReceiptClick(Sender: TObject);
 begin
-  if not FTicket.Completed then
-    exit;
-  PawnInfo(Format('Printing the receipt for sale No. %d is not available yet.',
-                  [FTicket.TicketNo]), 'Print Sales Receipt', Self);
+  if FTicket.Completed then
+    DMReports.PrintSaleReceipt(FTicket.TicketNo);
 end;
 
 end.

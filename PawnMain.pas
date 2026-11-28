@@ -160,6 +160,8 @@ type
     RzSpacer6: TRzSpacer;
     btnExportImages: TRzToolButton;
     btnSalesItems: TRzToolButton;
+    btnEndOfDay: TRzToolButton;
+    btnSaleTickets: TRzToolButton;
     procedure FormShow(Sender: TObject);
     procedure Jewel1Click(Sender: TObject);
     procedure JewelType1Click(Sender: TObject);
@@ -197,6 +199,8 @@ type
     procedure pbUnderTabsPaint(Sender: TObject);
     procedure btnReceiveStockClick(Sender: TObject);
     procedure btnSalesItemsClick(Sender: TObject);
+    procedure btnEndOfDayClick(Sender: TObject);
+    procedure btnSaleTicketsClick(Sender: TObject);
   private
     SaveOriPaintboxColor: TColor;
     // Latest fire-and-forget gold-price fetch. Held so shutdown can join it
@@ -225,7 +229,7 @@ var
 
 implementation
 
-Uses PawnSplash, PawnDM, SearchClient, PawnGlobal, Inventory, ReceiveStock, SellItems,
+Uses PawnSplash, PawnDM, SearchClient, PawnGlobal, Inventory, ReceiveStock, SellItems, EndOfDay, SaleTickets,
   MaintenanceJewle, SetupBarcodePrinter,
   BackupDB, TransactionList, ExportPoliceInformation,
   Report01, Report02, RepPurchases, GLbUtils, ReportExportTransactions,
@@ -970,6 +974,24 @@ begin
   frmEnterSale.NewRow := true;
   frmEnterSale.FromSaleList := false;
   frmEnterSale.Show;}
+end;
+
+{ End of Day: the day's drawer close (sales, payments, money out, expected
+  cash), on screen and printed. }
+procedure TfrmPawnMain.btnEndOfDayClick(Sender: TObject);
+begin
+  frmEndOfDay := TfrmEndOfDay.Create(Self);
+  try
+    frmEndOfDay.ShowModal;
+  finally
+    FreeAndNil(frmEndOfDay);
+  end;
+end;
+
+// Sale ticket history (reprint / void), modeless like Clients and Items.
+procedure TfrmPawnMain.btnSaleTicketsClick(Sender: TObject);
+begin
+  ShowSaleTickets;
 end;
 
 procedure TfrmPawnMain.PurchaseTransactions1Click(Sender: TObject);

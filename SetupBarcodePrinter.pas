@@ -37,16 +37,27 @@ type
     lblEnvelopePrinter: TLabel;
     cbEnvelopePrinter: TComboBox;
     btnTestEnvelope: TRzBitBtn;
-    lblDotMatrix: TLabel;
-    cbDotMatrixPrinter: TComboBox;
-    btnTestDotMatrix: TRzBitBtn;
+    lblTagPrinter: TLabel;
+    cbTagPrinter: TComboBox;
+    btnTestTag: TRzBitBtn;
     gbStore: TGroupBox;
+    lblReceiptPaper: TLabel;
+    lblPaperPayment: TLabel;
+    lblPaperLayaway: TLabel;
+    lblPaperPurchase: TLabel;
+    lblPaperSale: TLabel;
+    lblPaperEOD: TLabel;
+    cbPaperPayment: TComboBox;
+    cbPaperLayaway: TComboBox;
+    cbPaperPurchase: TComboBox;
+    cbPaperSale: TComboBox;
+    cbPaperEOD: TComboBox;
+    gbWhere: TGroupBox;
+    lvWhere: TListView;
     lblPoliceForm: TLabel;
     cbTypeOfPoliceReport: TRzComboBox;
     lblLaserCopies: TLabel;
     edLaserCopies: TRzSpinEdit;
-    gbWhere: TGroupBox;
-    lvWhere: TListView;
     procedure FormShow(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
     procedure btnExitClick(Sender: TObject);
@@ -63,6 +74,8 @@ type
     function ComboBin(Combo: TComboBox): string;
     function ScreenSettings: TPrinterSettings;
     function PoliceFormType: integer;
+    function PaperCombo(Doc: TReceiptDoc): TComboBox;
+    function ScreenStoreOptions: TStorePrintOptions;
     procedure UpdateWhere;
   end;
 
@@ -71,7 +84,7 @@ var
 
 implementation
 
-Uses PawnGlobal, PawnDM, uPawnDialogs;
+Uses PawnGlobal, PawnDM, uPawnDialogs, GLbUtils;
 
 {$R *.dfm}
 
@@ -149,6 +162,7 @@ procedure TfrmSetupBarcodePrinter.FormShow(Sender: TObject);
 var
   S: TPrinterSettings;
   Idx: integer;
+  D: TReceiptDoc;
 begin
   FLoading := True;
   try
@@ -165,6 +179,8 @@ begin
       Idx := 0;
     cbTypeOfPoliceReport.ItemIndex := Idx;
     edLaserCopies.Value := DM.qryStorePOLICE_REPORT_LASER_COPIES.AsInteger;
+    for D := Low(TReceiptDoc) to High(TReceiptDoc) do
+      PaperCombo(D).ItemIndex := Ord(AppStorePrintOptions.Paper[D]);
 
     FillPrinters(cbPagePrinter, NoPrinter, S.PagePrinter);
     FillBins(cbPagePrinterBin, S.PagePrinter, S.PagePrinterBin);
@@ -175,7 +191,7 @@ begin
       FillBins(cbLetterRcptBin, S.PagePrinter, S.LetterRcptBin);
     FillPrinters(cbReceiptPrinter, NoPrinter, S.ReceiptPrinter);
     FillPrinters(cbEnvelopePrinter, NoPrinter, S.EnvelopeLabelPrinter);
-    FillPrinters(cbDotMatrixPrinter, NoPrinter, S.DotMatrixPrinter);
+    FillPrinters(cbTagPrinter, NoPrinter, S.TagPrinter);
   finally
     FLoading := False;
   end;
@@ -191,8 +207,30 @@ begin
   Result.LetterRcptBin        := ComboBin(cbLetterRcptBin);
   Result.ReceiptPrinter       := ComboPrinter(cbReceiptPrinter);
   Result.EnvelopeLabelPrinter := ComboPrinter(cbEnvelopePrinter);
-  // Kept even while hidden (a laser form): switching back finds it again.
-  Result.DotMatrixPrinter     := ComboPrinter(cbDotMatrixPrinter);
+  Result.TagPrinter           := ComboPrinter(cbTagPrinter);
+end;
+
+function TfrmSetupBarcodePrinter.PaperCombo(Doc: TReceiptDoc): TComboBox;
+begin
+  case Doc of
+    pdPawnPaymentRcpt: Result := cbPaperPayment;
+    pdLayawayRcpt:     Result := cbPaperLayaway;
+    pdPurchasePayoutRcpt: Result := cbPaperPurchase;
+    pdEndOfDay:        Result := cbPaperEOD;
+  else
+    Result := cbPaperSale;
+  end;
+end;
+
+{ The store's choices as on screen (not saved yet). }
+function TfrmSetupBarcodePrinter.ScreenStoreOptions: TStorePrintOptions;
+var
+  D: TReceiptDoc;
+begin
+  Result := Default(TStorePrintOptions);
+  for D := Low(TReceiptDoc) to High(TReceiptDoc) do
+    if PaperCombo(D).ItemIndex = Ord(rp80mm) then
+      Result.Paper[D] := rp80mm;
 end;
 
 function TfrmSetupBarcodePrinter.PoliceFormType: integer;
@@ -206,6 +244,7 @@ end;
 procedure TfrmSetupBarcodePrinter.btnSaveClick(Sender: TObject);
 begin
   SavePrinterSettings(ScreenSettings);
+  SaveStorePrintOptions(ScreenStoreOptions);
 
   DM.qryStore.Edit;
   DM.qryStorePOLICE_REPORT_LASER_COPIES.AsInteger := Trunc(edLaserCopies.Value);
@@ -223,16 +262,12 @@ end;
 
 { ---- changes -------------------------------------------------------------- }
 
-{ The dot-matrix row matters only for the dot-matrix forms; laser copies only
-  for the laser ones. }
+{ Laser copies matter only for the laser police forms. }
 procedure TfrmSetupBarcodePrinter.cbTypeOfPoliceReportChange(Sender: TObject);
 var
   DotMatrix: boolean;
 begin
   DotMatrix := IsDotMatrixPoliceForm(PoliceFormType);
-  lblDotMatrix.Visible := DotMatrix;
-  cbDotMatrixPrinter.Visible := DotMatrix;
-  btnTestDotMatrix.Visible := DotMatrix;
   lblLaserCopies.Enabled := not DotMatrix;
   edLaserCopies.Enabled := not DotMatrix;
   UpdateWhere;
@@ -268,7 +303,7 @@ begin
   if Sender = btnTestPage then
     begin
       Name := ComboPrinter(cbPagePrinter);
-      UsedFor := 'Page printer (Letter)';
+      UsedFor := 'Page printer (police form, Letter receipts)';
     end
   else if Sender = btnTestLetterRcpt then
     begin
@@ -289,8 +324,8 @@ begin
     end
   else
     begin
-      Name := ComboPrinter(cbDotMatrixPrinter);
-      UsedFor := 'Dot-matrix printer (police form)';
+      Name := ComboPrinter(cbTagPrinter);
+      UsedFor := 'Item tag printer (price tags)';
     end;
 
   if Name = '' then
@@ -301,9 +336,13 @@ end;
 
 { ---- what prints where ---------------------------------------------------- }
 
+{ A receipt line also says which version prints, why it is Letter when the
+  store chose 80 mm, and when that version is not designed yet (it then
+  prints nothing, with a message). }
 procedure TfrmSetupBarcodePrinter.UpdateWhere;
 var
   S: TPrinterSettings;
+  O: TStorePrintOptions;
   Doc: TPrintDoc;
   T: TPrintTarget;
   Txt: string;
@@ -312,22 +351,31 @@ begin
   if FLoading then
     exit;
   S := ScreenSettings;
+  O := ScreenStoreOptions;
 
   lvWhere.Items.BeginUpdate;
   try
     lvWhere.Items.Clear;
     for Doc in PrintDocsListed do
       begin
-        if ResolvePrintTarget(S, Doc, PoliceFormType, T) then
+        if ResolvePrintTarget(S, O, Doc, T) then
           begin
             Txt := T.PrinterName;
             if T.Bin <> '' then
               Txt := Txt + ', ' + T.Bin;
-            if Doc in [pdPawnPaymentRcpt, pdLayawayRcpt, pdSaleRcpt] then
-              if T.Thermal then
-                Txt := Txt + '  (80 mm)'
-              else
-                Txt := Txt + '  (Letter)';
+            if IsReceiptDoc(Doc) then
+              begin
+                if T.Thermal then
+                  Txt := Txt + '  (80 mm)'
+                else if O.Paper[TReceiptDoc(Doc)] = rp80mm then
+                  Txt := Txt + '  (Letter: no receipt printer on this PC)'
+                else
+                  Txt := Txt + '  (Letter)';
+                if not ReceiptVersionDesigned[TReceiptDoc(Doc), TReceiptPaper(Ord(T.Thermal))] then
+                  Txt := Txt + ' - layout not designed yet';
+              end
+            else if (Doc = pdPriceTag) and not PriceTagDesigned then
+              Txt := Txt + '  - tag printing not built yet';
             if not PrinterInstalled(T.PrinterName) then
               Txt := Txt + '  - NOT INSTALLED on this PC';
           end

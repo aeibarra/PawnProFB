@@ -80,6 +80,10 @@ type
       row stays in edit to be corrected. }
     function PostPendingEdit(out ErrMsg: string): boolean;
 
+    { Moves to the next line (Enter after a price goes on to the next item's
+      price). False on the last line: the cursor stays where it is. }
+    function NextLine: boolean;
+
     function Totals(DiscountIsPercent: boolean; const DiscountEntered: Currency): TSaleTotals;
 
     { The checks before Complete Sale. On spNoPrice the cursor is on that line. }
@@ -257,6 +261,13 @@ begin
         Result := False;
       end;
   end;
+end;
+
+function TSaleTicket.NextLine: boolean;
+begin
+  Result := FLines.Active and not FLines.IsEmpty and (FLines.RecNo < FLines.RecordCount);
+  if Result then
+    FLines.Next;
 end;
 
 { ---- totals and checks ----------------------------------------------------- }

@@ -366,7 +366,7 @@ object frmEnterRcvItem: TfrmEnterRcvItem
       end
       object btnRemoveStone: TRzBitBtn
         Left = 455
-        Top = 0
+        Top = 5
         Width = 109
         Height = 43
         Caption = 'Remove'

@@ -61,6 +61,22 @@ object frmSellItems: TfrmSellItems
       Margin = 5
       Spacing = -10
     end
+    object btnTickets: TRzBitBtn
+      Left = 654
+      Top = 10
+      Width = 114
+      Height = 43
+      Hint = 'Sale ticket history: reprint or void a ticket'
+      Caption = 'Tickets...'
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 3
+      TabStop = False
+      OnClick = btnTicketsClick
+      ImageIndex = 31
+      Images = DM.vilMain24
+      Margin = 5
+    end
     object btnClose: TBitBtn
       Left = 1187
       Top = 11
@@ -609,6 +625,40 @@ object frmSellItems: TfrmSellItems
             Height = 20
             Caption = 'Receipt No.'
           end
+          object lblCashReceived: TLabel
+            Left = 12
+            Top = 80
+            Width = 94
+            Height = 20
+            Caption = 'Cash received:'
+          end
+          object lblChangeCaption: TLabel
+            Left = 12
+            Top = 110
+            Width = 62
+            Height = 21
+            Caption = 'Change:'
+            Font.Charset = ANSI_CHARSET
+            Font.Color = clWindowText
+            Font.Height = -16
+            Font.Name = 'Segoe UI'
+            Font.Style = [fsBold]
+            ParentFont = False
+          end
+          object lblChange: TLabel
+            Left = 70
+            Top = 110
+            Width = 160
+            Height = 21
+            Alignment = taRightJustify
+            AutoSize = False
+            Font.Charset = ANSI_CHARSET
+            Font.Color = clWindowText
+            Font.Height = -16
+            Font.Name = 'Segoe UI'
+            Font.Style = [fsBold]
+            ParentFont = False
+          end
           object edSoldDate: TRzDateTimeEdit
             Left = 12
             Top = 37
@@ -617,6 +667,19 @@ object frmSellItems: TfrmSellItems
             TabStop = False
             EditType = etDate
             TabOrder = 3
+          end
+          object edCashReceived: TRzNumericEdit
+            Left = 120
+            Top = 76
+            Width = 110
+            Height = 28
+            Hint = 'Cash the customer hands over; the change is worked out below'
+            ParentShowHint = False
+            ShowHint = True
+            TabOrder = 4
+            OnChange = CashReceivedChange
+            IntegersOnly = False
+            DisplayFormat = ',0.00;(,0.00)'
           end
           object btnNewSale: TRzBitBtn
             Left = 11
@@ -672,6 +735,8 @@ object frmSellItems: TfrmSellItems
   end
   object qryForSale: TFDQuery
     Connection = DM.ConnFB
+    FetchOptions.AssignedValues = [evMode]
+    FetchOptions.Mode = fmAll
     Left = 96
     Top = 180
   end

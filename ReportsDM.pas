@@ -8,7 +8,7 @@ uses
   ppParameter, ppPrnabl, ppCtrls, ppVar, ppStrtch, ppMemo, ppSubRpt,
   FireDAC.Comp.Client, FireDAC.Stan.Param, FireDAC.Stan.Intf,
   FireDAC.Stan.Option, FireDAC.Stan.Error, FireDAC.DatS, FireDAC.Phys.Intf,
-  FireDAC.DApt.Intf, FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet;
+  FireDAC.DApt.Intf, FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, uPrinting;
 
 type
   TDMReports = class(TDataModule)
@@ -239,12 +239,27 @@ type
   private
     LayawayBalance: Currency;
     function CalcPaymentDueDate(const PawnDate, LastPaymentDate: TDateTime): TDateTime;
+    { The receipt versions not designed yet (uPrinting.ReceiptVersionDesigned):
+      each prints nothing and says so. When a layout is designed, its stub's
+      body becomes the real print, to T.PrinterName (80 mm: no tray). }
+    procedure ReceiptNotDesigned(const Version: string; const T: TPrintTarget);
+    procedure PrintPaymentReceipt80mm(PaymentNo: integer; const T: TPrintTarget);
+    procedure PrintLayawayReceipt80mm(TransactionNo: integer; const T: TPrintTarget);
+    procedure PrintPurchasePayoutLetter(PaymentNo: integer; const T: TPrintTarget);
+    procedure PrintPurchasePayout80mm(PaymentNo: integer; const T: TPrintTarget);
+    procedure PrintSaleReceiptLetter(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
+    procedure PrintSaleReceipt80mm(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
   public
     procedure PrintToTray(const AReport: TppReport; const APrinterName, ATrayName: string);
     { Receipts find their printer themselves (uPrinting); nothing prints, after
       a message, when this PC has none set up for them. }
     procedure PrintPaymentReceipt(PaymentNo: integer);
     procedure PrintLAYAWAYReceipt(TransactionNo: integer);
+    { Reprint: printed again later (Sale Tickets); the receipt then says
+      REPRINT and the print date, so it can't pass for the original. }
+    procedure PrintSaleReceipt(TicketNo: integer; Reprint: boolean = False);
+    { The payout slip for a payment on a purchase (money paid to the seller). }
+    procedure PrintPurchasePayoutReceipt(PaymentNo: integer);
     { One label; the caller resolves the envelope label printer once for all. }
     procedure PrintItemEnvelopeLable(InvItemNo: integer; ItemPos, TotalItems: integer;
       const LabelPrinter: string);
@@ -257,7 +272,7 @@ implementation
 
 {%CLASSGROUP 'Vcl.Controls.TControl'}
 
-uses PawnDM, PawnGlobal, uPrinting;
+uses PawnDM, PawnGlobal, uPawnDialogs;
 
 {$R *.dfm}
 
@@ -385,6 +400,11 @@ var
 begin
   if not GetPrintTarget(pdPawnPaymentRcpt, T) then
     exit;
+  if T.Thermal then
+    begin
+      PrintPaymentReceipt80mm(PaymentNo, T);
+      exit;
+    end;
 
   DM.RefreshStoreQry;
 
@@ -396,7 +416,6 @@ begin
   qryTranItems.Params.ParamByName('PAYMENT_NO').AsInteger := PaymentNo;
   qryTranItems.Open;
 
-  // Letter layout only for now; the 80 mm one goes here when T.Thermal.
   PrintToTray(RepPrintPayReceipt, T.PrinterName, T.Bin);
 end;
 
@@ -455,6 +474,11 @@ var
 begin
   if not GetPrintTarget(pdLayawayRcpt, T) then
     exit;
+  if T.Thermal then
+    begin
+      PrintLayawayReceipt80mm(TransactionNo, T);
+      exit;
+    end;
 
   qryLayawayRcpt.Close;
   qryLayawayRcpt.Params.ParamByName('TRANSACTION_NO').AsInteger := TransactionNo;
@@ -469,8 +493,74 @@ begin
 
   ppSubReportPayments.Visible := qryLayawayPayments.RecordCount > 0;
 
-  // Letter layout only for now; the 80 mm one goes here when T.Thermal.
   PrintToTray(RepLayawayRcpt, T.PrinterName, T.Bin);
+end;
+
+{ A sale ticket (SALES / SALE_LINES, SALE_TICKET_NO), Letter or 80 mm as the
+  store chose. Both versions are still to be designed. }
+procedure TDMReports.PrintSaleReceipt(TicketNo: integer; Reprint: boolean);
+var
+  T: TPrintTarget;
+begin
+  if not GetPrintTarget(pdSaleRcpt, T) then
+    exit;
+  if T.Thermal then
+    PrintSaleReceipt80mm(TicketNo, T, Reprint)
+  else
+    PrintSaleReceiptLetter(TicketNo, T, Reprint);
+end;
+
+{ The payout slip of a purchase: customer, purchase ticket, items, amount
+  paid out, signature line. Both versions are still to be designed. }
+procedure TDMReports.PrintPurchasePayoutReceipt(PaymentNo: integer);
+var
+  T: TPrintTarget;
+begin
+  if not GetPrintTarget(pdPurchasePayoutRcpt, T) then
+    exit;
+  if T.Thermal then
+    PrintPurchasePayout80mm(PaymentNo, T)
+  else
+    PrintPurchasePayoutLetter(PaymentNo, T);
+end;
+
+{ ---- receipt versions not designed yet ------------------------------------ }
+
+procedure TDMReports.ReceiptNotDesigned(const Version: string; const T: TPrintTarget);
+begin
+  PawnInfo(Format('The %s is not designed yet, so nothing was printed.'#13#10#13#10 +
+                  'When it is, it will print on "%s".', [Version, T.PrinterName]),
+           'Print');
+end;
+
+procedure TDMReports.PrintPaymentReceipt80mm(PaymentNo: integer; const T: TPrintTarget);
+begin
+  ReceiptNotDesigned('80 mm payment receipt', T);
+end;
+
+procedure TDMReports.PrintLayawayReceipt80mm(TransactionNo: integer; const T: TPrintTarget);
+begin
+  ReceiptNotDesigned('80 mm layaway receipt', T);
+end;
+
+procedure TDMReports.PrintPurchasePayoutLetter(PaymentNo: integer; const T: TPrintTarget);
+begin
+  ReceiptNotDesigned('Letter purchase payout receipt', T);
+end;
+
+procedure TDMReports.PrintPurchasePayout80mm(PaymentNo: integer; const T: TPrintTarget);
+begin
+  ReceiptNotDesigned('80 mm purchase payout receipt', T);
+end;
+
+procedure TDMReports.PrintSaleReceiptLetter(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
+begin
+  ReceiptNotDesigned('Letter sale receipt', T);
+end;
+
+procedure TDMReports.PrintSaleReceipt80mm(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
+begin
+  ReceiptNotDesigned('80 mm sale receipt', T);
 end;
 
 end.

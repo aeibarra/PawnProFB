@@ -208,7 +208,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 29
+      Height = 78
       Align = alClient
       AutoResize = False
       AutoStyle = False
@@ -370,7 +370,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 29
+      Height = 78
       Align = alClient
       AutoStyle = False
       Images = DM.vilMain
@@ -534,7 +534,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 29
+      Height = 78
       Align = alClient
       AutoStyle = False
       Images = DM.vilMain
@@ -569,6 +569,8 @@ object frmPawnMain: TfrmPawnMain
         RzToolButton12
         RzToolButton13
         RzToolButton14
+        btnEndOfDay
+        btnSaleTickets
         btnExportPawnData
         RzSpacer4
         btnQuickExport)
@@ -612,9 +614,39 @@ object frmPawnMain: TfrmPawnMain
         Caption = 'Purchase Transactions'
         OnClick = PurchaseTransactions1Click
       end
-      object btnExportPawnData: TRzToolButton
+      object btnEndOfDay: TRzToolButton
         AlignWithMargins = True
         Left = 343
+        Top = 0
+        Width = 90
+        Height = 76
+        Hint = 
+          'The day'#39's sales, payments and money out, and the cash expected i' +
+          'n the drawer'
+        ImageIndex = 28
+        Layout = blGlyphTop
+        Spacing = 1
+        UseToolbarButtonSize = False
+        Caption = 'End of Day'
+        OnClick = btnEndOfDayClick
+      end
+      object btnSaleTickets: TRzToolButton
+        AlignWithMargins = True
+        Left = 436
+        Top = 0
+        Width = 90
+        Height = 76
+        Hint = 'Sale ticket history: reprint or void a ticket'
+        ImageIndex = 31
+        Layout = blGlyphTop
+        Spacing = 1
+        UseToolbarButtonSize = False
+        Caption = 'Sale Tickets'
+        OnClick = btnSaleTicketsClick
+      end
+      object btnExportPawnData: TRzToolButton
+        AlignWithMargins = True
+        Left = 529
         Top = 0
         Width = 110
         Height = 76
@@ -626,13 +658,13 @@ object frmPawnMain: TfrmPawnMain
         OnClick = ExportTransactionInformation1Click
       end
       object RzSpacer4: TRzSpacer
-        Left = 456
+        Left = 642
         Top = 7
         Height = 62
         Grooved = True
       end
       object btnQuickExport: TRzToolButton
-        Left = 464
+        Left = 650
         Top = 0
         Width = 110
         Height = 76
@@ -683,7 +715,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 29
+      Height = 78
       Align = alClient
       AutoStyle = False
       Images = DM.vilMain

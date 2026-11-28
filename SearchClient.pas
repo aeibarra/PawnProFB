@@ -985,6 +985,9 @@ type
     procedure UpdatePawnStatusActions;
     procedure UpdatePurchaseStatusActions;
     function CurrentTranType: string;
+    function TabTranType: string;
+    procedure UpdatePayReceiptButton;
+    procedure PrintLayawayReceipt;
     procedure SetSelectedPurchaseItemStatus(PurchaseItemAction: integer);
     function ItemDefaultedDate: variant;
     procedure ProcessNewPaymentDueDateMessage(var Msg: TMessage); Message sx_RefreshPaymentDueDateMesg;
@@ -1024,7 +1027,7 @@ uses PawnMain, PawnDM, EnterClientInfo, EnterTransactions,
   EnterPurchase, PoliceAdj, IDNumCalc, ItemPictures,
   ReportsDM, uPrinting, EnterLayaway,
   PaymentLayaway, ConfirmCloseLayaway, GLbUtils, PawnChangeStatus, PurchaseChangeStatus, uPawnDialogs,
-  ItemHistory, Inventory, QuickSale, SellItems;
+  ItemHistory, Inventory, QuickSale, SellItems, SaleTickets;
 
 {$R *.DFM}
 
@@ -1160,7 +1163,7 @@ begin
   ReloadPrinterSettings;
 
   // A print button shows when this PC has a printer for that document.
-  btnPrintPayReceipt.Visible := CanPrint(pdPawnPaymentRcpt);
+  UpdatePayReceiptButton;
   btnPrintEnvLabel.Visible := CanPrint(pdEnvelopeLabel);
   btnLayawayRcpt.Visible := CanPrint(pdLayawayRcpt);
 
@@ -1637,12 +1640,51 @@ begin
   end;
 end;
 
-procedure TfrmClients.btnPrintPayReceiptClick(Sender: TObject);
+{ The transaction type of the open transactions tab (0 Pawn, 1 Purchase,
+  2 Layaway): the Payments tab below shows that type's payments. }
+function TfrmClients.TabTranType: string;
 begin
-  if DM.qryPayments.RecordCount > 0 then
-  begin
-    DMReports.PrintPaymentReceipt(DM.qryPaymentsPAYMENT_NO.AsInteger);
+  case pgTransactions.ActivePageIndex of
+    0: Result := TranPawn;
+    1: Result := TranPurchase;
+    2: Result := TranLayaway;
+  else
+    Result := '';
   end;
+end;
+
+{ Print Payment Receipt is the same button for the three transaction types;
+  it shows when this PC can print that type's payment receipt. }
+procedure TfrmClients.UpdatePayReceiptButton;
+var
+  Doc: TPrintDoc;
+begin
+  btnPrintPayReceipt.Visible := PaymentReceiptDoc(TabTranType, Doc) and CanPrint(Doc);
+end;
+
+{ The selected payment's receipt, by transaction type (uPrinting decides the
+  printer and the Letter / 80 mm version):
+    Pawn     -- the payment receipt
+    Purchase -- the payout slip
+    Layaway  -- the layaway receipt (items, every payment, balance), the same
+                as the Layaway tab's Print Receipt }
+procedure TfrmClients.btnPrintPayReceiptClick(Sender: TObject);
+var
+  TranType: string;
+begin
+  if not DM.qryPayments.Active or DM.qryPayments.IsEmpty then
+    begin
+      PawnInfo('There is no payment to print. Select a payment first.', 'Print Payment Receipt', Self);
+      exit;
+    end;
+
+  TranType := TabTranType;
+  if TranType = TranPawn then
+    DMReports.PrintPaymentReceipt(DM.qryPaymentsPAYMENT_NO.AsInteger)
+  else if TranType = TranPurchase then
+    DMReports.PrintPurchasePayoutReceipt(DM.qryPaymentsPAYMENT_NO.AsInteger)
+  else if TranType = TranLayaway then
+    PrintLayawayReceipt;
 end;
 
 procedure TfrmClients.btnPrintPolRptClick(Sender: TObject);
@@ -1655,7 +1697,7 @@ var
 begin
   DM.RefreshStoreQry;
 
-  // The page printer, or the dot-matrix printer for forms 10-0920 / 10-0924.
+  // The page printer: a laser or a dot-matrix one, matching the store's form type.
   if not GetPrintTarget(pdPoliceForm, T, Self) then
     exit;
 
@@ -1735,13 +1777,13 @@ begin
             end;
           2:
             begin
-              lblPrePrintedLaserPageType.Caption := 'Police Copy';
-              lblPageTypeInitial.Caption := 'P';
+              lblPrePrintedLaserPageType.Caption := 'Store Copy';
+              lblPageTypeInitial.Caption := 'S';
             end;
           3:
             begin
-              lblPrePrintedLaserPageType.Caption := 'Store Copy';
-              lblPageTypeInitial.Caption := 'S';
+              lblPrePrintedLaserPageType.Caption := 'Police Copy';
+              lblPageTypeInitial.Caption := 'P';
             end
           else
             lblPrePrintedLaserPageType.Caption := '';
@@ -2612,7 +2654,7 @@ begin
   PawnTabActive := pgTransactions.ActivePageIndex = 0;  //Pawn
   pnPawnPayBalance.Visible := PawnTabActive;
   pnPawnItemBalance.Visible := PawnTabActive;
-  btnPrintPayReceipt.Visible := PawnTabActive;  //Pawn
+  UpdatePayReceiptButton;
 
   UpdatePawnStatusActions;
 
@@ -2913,6 +2955,13 @@ end;
 
 procedure TfrmClients.btnLayawayRcptClick(Sender: TObject);
 begin
+  PrintLayawayReceipt;
+end;
+
+{ The layaway receipt of the selected layaway, from the Layaway tab's Print
+  Receipt or the Payments tab's Print Payment Receipt. }
+procedure TfrmClients.PrintLayawayReceipt;
+begin
   // Say so, rather than send a job that produces nothing. qryLayawayRcpt
   // inner-joins INVENTORY_ITEMS, so with no items the report has no rows and
   // ReportBuilder prints no pages at all -- no error, nothing in the spooler.
@@ -3074,6 +3123,7 @@ begin
   if (frmInventory <> nil) and frmInventory.qryInvItems.Active then
     frmInventory.btnSearchClick(nil);
   RefreshSellItemsScreen;
+  RefreshSaleTicketsScreen;
 end;
 
 procedure TfrmClients.popItemHistoryClick(Sender: TObject);

@@ -148,7 +148,7 @@ type
     procedure qryInvItemsFilterInSale(DataSet: TDataSet; var Accept: Boolean);
     procedure gridSaleKeyPress(Sender: TObject; var Key: Char);
     procedure gridSaleExit(Sender: TObject);
-    procedure PostSaleEdit;
+    function PostSaleEdit: boolean;
     procedure WMPostSaleEdit(var Msg: TMessage); message WM_POST_SALE_EDIT;
     procedure UpdateSaleLock;
     procedure PositionPrintButtons(Sender: TObject);
@@ -169,7 +169,8 @@ var
 
 implementation
 
-uses PawnDM, EditInvItem, PawnGlobal, ItemHistory, SellItems, uPawnDialogs, SearchClient;
+uses PawnDM, EditInvItem, PawnGlobal, ItemHistory, SellItems, uPawnDialogs, SearchClient,
+  SaleTickets;
 
 {$R *.dfm}
 
@@ -530,13 +531,27 @@ end;
   row unchanged and posts nothing. }
 procedure TfrmInventory.gridSaleKeyPress(Sender: TObject; var Key: Char);
 begin
+  // WParam 1: this Enter closes a price being edited (the grid has not yet
+  // toggled its editor here), so after the post the cursor moves on.
   if Key = #13 then
-    PostMessage(Handle, WM_POST_SALE_EDIT, 0, 0);
+    PostMessage(Handle, WM_POST_SALE_EDIT, Ord(gridSale.EditorMode), 0);
 end;
 
+{ Enter that finishes a price (typed, or an open editor closed) saves it and
+  goes to the next item's Sale Price, ready to type; on the last item the
+  cursor stays. A bad value stays in edit to be corrected. }
 procedure TfrmInventory.WMPostSaleEdit(var Msg: TMessage);
+var
+  WasEditing: boolean;
 begin
-  PostSaleEdit;
+  WasEditing := (Msg.WParam = 1) or (clnSale.State in dsEditModes);
+  if not PostSaleEdit or not WasEditing or gridSale.ReadOnly then
+    exit;
+  if FTicket.NextLine and gridSale.Focused then
+    begin
+      gridSale.SelectedField := clnSale.FieldByName('SALE_PRICE');
+      gridSale.EditorMode := True;
+    end;
 end;
 
 // Leaving the grid (e.g. clicking the discount) also saves a price being typed.
@@ -549,11 +564,12 @@ end;
 
 { Posts a pending price edit; OnChange recalculates the totals. A bad value
   (e.g. letters) is reported and the row stays in edit to be corrected. }
-procedure TfrmInventory.PostSaleEdit;
+function TfrmInventory.PostSaleEdit: boolean;
 var
   Err: string;
 begin
-  if not FTicket.PostPendingEdit(Err) then
+  Result := FTicket.PostPendingEdit(Err);
+  if not Result then
     PawnWarn(Err, 'This Sale', Self);
 end;
 
@@ -773,6 +789,7 @@ begin
 
       try
         DM.VoidSale(SaleNo, Reason);
+        RefreshSaleTicketsScreen;
       except
         on E: Exception do
           PawnWarn(E.Message, 'Void Sale', Self);
@@ -851,6 +868,7 @@ begin
 
   RefreshClientsAfterItemChange;
   RefreshSellItemsScreen;
+  RefreshSaleTicketsScreen;
 
   UpdateSaleLock;
   btnSearchClick(nil);

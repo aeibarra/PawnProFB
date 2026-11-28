@@ -1257,13 +1257,13 @@ object frmClients: TfrmClients
       Width = 913
       Height = 358
       Hint = ''
-      ActivePage = TabItems
+      ActivePage = TabPayment
       Align = alClient
       BoldCurrentTab = True
       HotTrackStyle = htsTabBar
       Images = DM.ImageListBtn
       TabHeight = 35
-      TabIndex = 1
+      TabIndex = 0
       TabOrder = 1
       OnChange = pgTransDetailChange
       FixedDimension = 35
@@ -11178,7 +11178,7 @@ object frmClients: TfrmClients
         Transparent = True
         mmHeight = 5821
         mmLeft = 194200
-        mmTop = 0
+        mmTop = 1056
         mmWidth = 3704
         BandType = 0
         LayerName = Foreground2
