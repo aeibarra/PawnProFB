@@ -36,7 +36,6 @@ type
     lblFind: TLabel;
     edFind: TEdit;
     btnFind: TRzBitBtn;
-    btnTickets: TRzBitBtn;
     pnLists: TPanel;
     gbForSale: TGroupBox;
     gridForSale: TDBGrid;
@@ -60,6 +59,8 @@ type
     lblDiscount: TLabel;
     btnRemoveFromSale: TRzBitBtn;
     edDiscount: TRzNumericEdit;
+    lblPaidBy: TLabel;
+    cbPaidBy: TComboBox;
     cbDiscountType: TComboBox;
     pnSaleTotals: TPanel;
     lblSoldDate: TLabel;
@@ -72,14 +73,16 @@ type
     lblTotalCaption: TLabel;
     lblTotal: TLabel;
     edSoldDate: TRzDateTimeEdit;
-    btnNewSale: TRzBitBtn;
     btnCompleteSale: TRzBitBtn;
     btnPrintSalesReceipt: TRzBitBtn;
-    lblRcptNo: TLabel;
     lblCashReceived: TLabel;
     lblChangeCaption: TLabel;
     lblChange: TLabel;
     edCashReceived: TRzNumericEdit;
+    Panel2: TPanel;
+    btnTickets: TRzBitBtn;
+    lblRcptNo: TLabel;
+    btnNewSale: TRzBitBtn;
     procedure FormCreate(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
@@ -92,8 +95,10 @@ type
     procedure btnRemoveFromSaleClick(Sender: TObject);
     procedure gridSaleKeyPress(Sender: TObject; var Key: Char);
     procedure gridSaleExit(Sender: TObject);
+    procedure gridSaleKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure DiscountChange(Sender: TObject);
     procedure CashReceivedChange(Sender: TObject);
+    procedure PaidByChange(Sender: TObject);
     procedure btnCompleteSaleClick(Sender: TObject);
     procedure btnNewSaleClick(Sender: TObject);
     procedure btnCloseClick(Sender: TObject);
@@ -115,6 +120,10 @@ type
     procedure WMPostSaleEdit(var Msg: TMessage); message WM_POST_SALE_EDIT;
     procedure RecalcTotals;
     procedure UpdateChange;
+    procedure LoadPayTypes;
+    procedure SelectCash;
+    function PayTypeNo: integer;
+    function PaidInCash: boolean;
     procedure UpdateSaleLock;
     procedure UpdateSaleButtons;
   public
@@ -173,8 +182,10 @@ begin
   // focus, not only when moving to another row.
   gridSale.OnKeyPress := gridSaleKeyPress;
   gridSale.OnExit := gridSaleExit;
+  gridSale.OnKeyDown := gridSaleKeyDown;
 
   edSoldDate.Date := Date;
+  LoadPayTypes;
   lblTaxCaption.Caption := Format('Tax (%s%%):', [FormatFloat('0.##', FTicket.TaxPerc)]);
   OpenForSale('');
   UpdateSaleLock;
@@ -435,6 +446,22 @@ begin
 end;
 
 // Leaving the grid (e.g. clicking the discount) also saves a price being typed.
+{ Tab on the last line leaves the grid for the sold date (the grid's own Tab,
+  dgTabs, would otherwise keep cycling through the columns). Leaving the grid
+  saves a price being typed (gridSaleExit). Shift+Tab is left to the grid. }
+procedure TfrmSellItems.gridSaleKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key <> VK_TAB) or (ssShift in Shift) then
+    exit;
+  if not clnSale.IsEmpty and (clnSale.RecNo < clnSale.RecordCount) then
+    exit;   // not the last line: the grid moves on as usual
+  Key := 0;
+  if edSoldDate.CanFocus then
+    edSoldDate.SetFocus
+  else
+    SelectNext(gridSale, True, True);
+end;
+
 procedure TfrmSellItems.gridSaleExit(Sender: TObject);
 begin
   if gridSale.EditorMode then
@@ -468,6 +495,68 @@ begin
   RecalcTotals;
 end;
 
+{ ---- payment type ------------------------------------------------------------ }
+
+{ PAYMENT_TYPES in the Paid by list, PAY_TYPE_NO in Objects; Cash selected. }
+procedure TfrmSellItems.LoadPayTypes;
+var
+  Q: TFDQuery;
+begin
+  cbPaidBy.Items.Clear;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := DM.ConnFB;
+    Q.SQL.Text := 'SELECT PAY_TYPE_NO, PAYMENT_TYPE FROM PAYMENT_TYPES ORDER BY PAY_TYPE_NO';
+    Q.Open;
+    while not Q.Eof do
+      begin
+        cbPaidBy.Items.AddObject(Trim(Q.FieldByName('PAYMENT_TYPE').AsString),
+                                 TObject(NativeInt(Q.FieldByName('PAY_TYPE_NO').AsInteger)));
+        Q.Next;
+      end;
+  finally
+    Q.Free;
+  end;
+  if cbPaidBy.Items.Count = 0 then
+    cbPaidBy.Items.AddObject('Cash', TObject(NativeInt(1)));   // no lookup rows: Cash only
+  SelectCash;
+end;
+
+procedure TfrmSellItems.SelectCash;
+var
+  I: integer;
+begin
+  for I := 0 to cbPaidBy.Items.Count - 1 do
+    if SameText(cbPaidBy.Items[I], 'Cash') then
+      begin
+        cbPaidBy.ItemIndex := I;
+        exit;
+      end;
+  cbPaidBy.ItemIndex := cbPaidBy.Items.IndexOfObject(TObject(NativeInt(1)));
+  if cbPaidBy.ItemIndex < 0 then
+    cbPaidBy.ItemIndex := 0;
+end;
+
+function TfrmSellItems.PayTypeNo: integer;
+begin
+  if cbPaidBy.ItemIndex < 0 then
+    Result := 1
+  else
+    Result := integer(NativeInt(cbPaidBy.Items.Objects[cbPaidBy.ItemIndex]));
+end;
+
+function TfrmSellItems.PaidInCash: boolean;
+begin
+  Result := (cbPaidBy.ItemIndex < 0) or SameText(cbPaidBy.Text, 'Cash');
+end;
+
+procedure TfrmSellItems.PaidByChange(Sender: TObject);
+begin
+  if not PaidInCash then
+    edCashReceived.Value := 0;   // change applies to cash only
+  UpdateChange;
+end;
+
 procedure TfrmSellItems.CashReceivedChange(Sender: TObject);
 begin
   UpdateChange;
@@ -482,7 +571,8 @@ var
   HasTotal: boolean;
   Cash: Currency;
 begin
-  HasTotal := FSaleTotal > 0;
+  // Change is worked out only for a cash sale with a total.
+  HasTotal := (FSaleTotal > 0) and PaidInCash;
   lblCashReceived.Enabled := HasTotal;
   edCashReceived.Enabled := HasTotal;
   lblChangeCaption.Enabled := HasTotal;
@@ -565,14 +655,14 @@ begin
   end;
 
   RecalcTotals;
-  if not PawnConfirm(Format('Complete the sale of %d item(s) for %s (tax included)?',
-                            [FTicket.Count, lblTotal.Caption]), 'Complete Sale', Self) then
+  if not PawnConfirm(Format('Complete the sale of %d item(s) for %s (tax included), paid by %s?',
+                            [FTicket.Count, lblTotal.Caption, cbPaidBy.Text]), 'Complete Sale', Self) then
     exit;
 
   Screen.Cursor := crHourGlass;
   try
     try
-      FTicket.Complete(edSoldDate.Date, cbDiscountType.ItemIndex = 1, edDiscount.Value);
+      FTicket.Complete(edSoldDate.Date, cbDiscountType.ItemIndex = 1, edDiscount.Value, PayTypeNo);
     except
       on E: Exception do
         begin
@@ -599,13 +689,24 @@ begin
   RefreshForSale;
 end;
 
-{ Clears the completed ticket off the screen for the next customer. The
-  ticket itself is saved; this only empties the screen. }
+{ New Sale / Clear, always available: empties the screen and starts a new
+  sale.
+    - Completed ticket: just clears (the ticket is already saved).
+    - Sale in progress (items in it): asks first; nothing is saved and the
+      items stay For Sale.
+    - Nothing in it: clears without asking. }
 procedure TfrmSellItems.btnNewSaleClick(Sender: TObject);
 begin
+  if not FTicket.Completed and (FTicket.Count > 0) then
+    if not PawnConfirm(Format('Clear this sale of %d item(s)?' + sLineBreak +
+                              'Nothing is saved; the items stay For Sale.',
+                              [FTicket.Count]), 'New Sale', Self) then
+      exit;
+
   FTicket.Clear;
   edDiscount.Value := 0;
   edCashReceived.Value := 0;
+  SelectCash;
   cbDiscountType.ItemIndex := 0;
   edSoldDate.Date := Date;
   edFind.Clear;
@@ -627,11 +728,12 @@ begin
   else
     lblRcptNo.Caption := '';
 
-  btnNewSale.Enabled := Locked;
+  btnNewSale.Enabled := True;   // always: clears and starts a new sale
   gridSale.ReadOnly := Locked;
   edDiscount.Enabled := not Locked;
   cbDiscountType.Enabled := not Locked;
   edSoldDate.Enabled := not Locked;
+  cbPaidBy.Enabled := not Locked;
 
   RecalcTotals;   // also the add / remove / print buttons
 end;

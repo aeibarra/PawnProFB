@@ -310,7 +310,8 @@ type
     procedure PutPurchaseBackToOriginal(TransactionNo: integer);
     function SetPurchaseItemStatus(InvItemNo: integer; PurchaseItemAction: integer): boolean;
     function CompleteSale(const Lines: TArray<TSaleLine>; SaleDate: TDateTime;
-                          DiscountIsPercent: boolean; DiscountValue, TaxPerc: Currency): integer;
+                          DiscountIsPercent: boolean; DiscountValue, TaxPerc: Currency;
+                          PayTypeNo: integer = 1): integer;
     procedure VoidSale(SaleNo: integer; const Reason: string);
     function FindSaleOfItem(InvItemNo: integer; out SaleNo, TicketNo, LineCount: integer;
                             out Total: Currency): boolean;
@@ -2329,7 +2330,7 @@ end;
   The ticket counter is bumped inside the same transaction, so a failed sale
   never uses up a ticket number. Returns the sale ticket number. }
 function TDM.CompleteSale(const Lines: TArray<TSaleLine>; SaleDate: TDateTime;
-  DiscountIsPercent: boolean; DiscountValue, TaxPerc: Currency): integer;
+  DiscountIsPercent: boolean; DiscountValue, TaxPerc: Currency; PayTypeNo: integer): integer;
 var
   i, Best, SaleNo: integer;
   Subtotal, Discount, Tax, Total, Share: Currency;
@@ -2428,17 +2429,17 @@ begin
     Result := ConnFB.ExecSQLScalar('SELECT LAST_KEY FROM TABLE_KEYS WHERE TABLE_NAME = :TABLE_NAME',
                                    [SaleTicketNo]);
 
-    // Pay type 1 = Cash (PAYMENT_TYPES); the only way to pay until card
-    // payments are added.
+    // PayTypeNo: PAYMENT_TYPES (1 = Cash). Sell Items lets the clerk pick it;
+    // the drawer and Quick Sale still pass Cash.
     ConnFB.ExecSQL(
       'INSERT INTO SALES (SALE_TICKET_NO, SALE_DATE, SUBTOTAL, DISCOUNT_TYPE, DISCOUNT_VALUE, ' +
       '  DISCOUNT_AMOUNT, TAX_PERC, TAX_AMOUNT, TOTAL, PAY_TYPE_NO, SALE_STATUS) ' +
       'VALUES (:SALE_TICKET_NO, :SALE_DATE, :SUBTOTAL, :DISCOUNT_TYPE, :DISCOUNT_VALUE, ' +
-      '  :DISCOUNT_AMOUNT, :TAX_PERC, :TAX_AMOUNT, :TOTAL, 1, :SALE_STATUS)',
+      '  :DISCOUNT_AMOUNT, :TAX_PERC, :TAX_AMOUNT, :TOTAL, :PAY_TYPE_NO, :SALE_STATUS)',
       [Result, DateOf(SaleDate), Subtotal, DiscType, DiscValue,
-       Discount, TaxPerc, Tax, Total, SaleStatus_Completed],
+       Discount, TaxPerc, Tax, Total, PayTypeNo, SaleStatus_Completed],
       [ftInteger, ftDate, ftCurrency, ftWideString, ftCurrency,
-       ftCurrency, ftCurrency, ftCurrency, ftCurrency, ftWideString]);
+       ftCurrency, ftCurrency, ftCurrency, ftCurrency, ftInteger, ftWideString]);
 
     SaleNo := ConnFB.ExecSQLScalar('SELECT SALE_NO FROM SALES WHERE SALE_TICKET_NO = :SALE_TICKET_NO', [Result]);
 

@@ -92,7 +92,7 @@ type
 
     { Saves the ticket (DM.CompleteSale) and locks it: Completed, TicketNo. }
     function Complete(SoldDate: TDateTime; DiscountIsPercent: boolean;
-      const DiscountEntered: Currency): integer;
+      const DiscountEntered: Currency; PayTypeNo: integer = 1): integer;
 
     { Empties the screen for the next sale (the saved ticket is not touched). }
     procedure Clear;
@@ -349,7 +349,7 @@ end;
 { ---- complete / clear ------------------------------------------------------ }
 
 function TSaleTicket.Complete(SoldDate: TDateTime; DiscountIsPercent: boolean;
-  const DiscountEntered: Currency): integer;
+  const DiscountEntered: Currency; PayTypeNo: integer): integer;
 var
   SaleLines: TArray<TSaleLine>;
   i: integer;
@@ -366,7 +366,8 @@ begin
       FLines.Next;
     end;
 
-  Result := DM.CompleteSale(SaleLines, SoldDate, DiscountIsPercent, DiscountEntered, FTaxPerc);
+  Result := DM.CompleteSale(SaleLines, SoldDate, DiscountIsPercent, DiscountEntered, FTaxPerc,
+                            PayTypeNo);
 
   // Locked on the saved ticket; its items are Sold now, nothing left to hide.
   FCompleted := True;

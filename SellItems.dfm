@@ -4,10 +4,10 @@ object frmSellItems: TfrmSellItems
   BorderIcons = [biSystemMenu, biMaximize]
   Caption = 'Sell Items'
   ClientHeight = 716
-  ClientWidth = 1296
+  ClientWidth = 1325
   Color = clBtnFace
-  Constraints.MaxHeight = 755
-  Constraints.MaxWidth = 1312
+  Constraints.MaxHeight = 850
+  Constraints.MaxWidth = 1341
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
   Font.Height = -15
@@ -24,13 +24,13 @@ object frmSellItems: TfrmSellItems
     AlignWithMargins = True
     Left = 3
     Top = 3
-    Width = 1290
+    Width = 1319
     Height = 54
     Align = alTop
     BevelOuter = bvNone
     TabOrder = 0
     DesignSize = (
-      1290
+      1319
       54)
     object lblFind: TLabel
       Left = 14
@@ -61,24 +61,8 @@ object frmSellItems: TfrmSellItems
       Margin = 5
       Spacing = -10
     end
-    object btnTickets: TRzBitBtn
-      Left = 654
-      Top = 10
-      Width = 114
-      Height = 43
-      Hint = 'Sale ticket history: reprint or void a ticket'
-      Caption = 'Tickets...'
-      ParentShowHint = False
-      ShowHint = True
-      TabOrder = 3
-      TabStop = False
-      OnClick = btnTicketsClick
-      ImageIndex = 31
-      Images = DM.vilMain24
-      Margin = 5
-    end
     object btnClose: TBitBtn
-      Left = 1187
+      Left = 1216
       Top = 11
       Width = 92
       Height = 43
@@ -96,7 +80,7 @@ object frmSellItems: TfrmSellItems
   object pnLists: TPanel
     Left = 0
     Top = 60
-    Width = 1296
+    Width = 1325
     Height = 656
     Align = alClient
     BevelOuter = bvNone
@@ -105,7 +89,7 @@ object frmSellItems: TfrmSellItems
       AlignWithMargins = True
       Left = 3
       Top = 3
-      Width = 590
+      Width = 618
       Height = 650
       Align = alLeft
       Caption = 'Items For Sale'
@@ -120,7 +104,7 @@ object frmSellItems: TfrmSellItems
         AlignWithMargins = True
         Left = 5
         Top = 25
-        Width = 580
+        Width = 608
         Height = 570
         Align = alClient
         DataSource = dsForSale
@@ -144,6 +128,11 @@ object frmSellItems: TfrmSellItems
             Expanded = False
             FieldName = 'INV_ITEM_BARCODE'
             Title.Caption = 'Barcode'
+            Title.Font.Charset = ANSI_CHARSET
+            Title.Font.Color = clWindowText
+            Title.Font.Height = -15
+            Title.Font.Name = 'Segoe UI'
+            Title.Font.Style = []
             Width = 80
             Visible = True
           end
@@ -151,6 +140,11 @@ object frmSellItems: TfrmSellItems
             Expanded = False
             FieldName = 'INV_ITEM_COUNT'
             Title.Caption = 'Qty'
+            Title.Font.Charset = ANSI_CHARSET
+            Title.Font.Color = clWindowText
+            Title.Font.Height = -15
+            Title.Font.Name = 'Segoe UI'
+            Title.Font.Style = []
             Width = 35
             Visible = True
           end
@@ -158,13 +152,23 @@ object frmSellItems: TfrmSellItems
             Expanded = False
             FieldName = 'DESCRIPTION'
             Title.Caption = 'Description'
-            Width = 215
+            Title.Font.Charset = ANSI_CHARSET
+            Title.Font.Color = clWindowText
+            Title.Font.Height = -15
+            Title.Font.Name = 'Segoe UI'
+            Title.Font.Style = []
+            Width = 267
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'J_TYPE_DESC'
             Title.Caption = 'Type'
+            Title.Font.Charset = ANSI_CHARSET
+            Title.Font.Color = clWindowText
+            Title.Font.Height = -15
+            Title.Font.Name = 'Segoe UI'
+            Title.Font.Style = []
             Width = 70
             Visible = True
           end
@@ -172,13 +176,23 @@ object frmSellItems: TfrmSellItems
             Expanded = False
             FieldName = 'J_METAL_DESC'
             Title.Caption = 'Metal'
-            Width = 65
+            Title.Font.Charset = ANSI_CHARSET
+            Title.Font.Color = clWindowText
+            Title.Font.Height = -15
+            Title.Font.Name = 'Segoe UI'
+            Title.Font.Style = []
+            Width = 105
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'UNIT_PRICE'
             Title.Caption = 'Price'
+            Title.Font.Charset = ANSI_CHARSET
+            Title.Font.Color = clWindowText
+            Title.Font.Height = -15
+            Title.Font.Name = 'Segoe UI'
+            Title.Font.Style = []
             Width = 70
             Visible = True
           end
@@ -186,6 +200,11 @@ object frmSellItems: TfrmSellItems
             Expanded = False
             FieldName = 'UNIT_COST'
             Title.Caption = 'Cost'
+            Title.Font.Charset = ANSI_CHARSET
+            Title.Font.Color = clWindowText
+            Title.Font.Height = -15
+            Title.Font.Name = 'Segoe UI'
+            Title.Font.Style = []
             Width = 70
             Visible = True
           end>
@@ -193,7 +212,7 @@ object frmSellItems: TfrmSellItems
       object pnForSaleButtons: TPanel
         Left = 2
         Top = 598
-        Width = 586
+        Width = 614
         Height = 50
         Align = alBottom
         BevelOuter = bvNone
@@ -232,9 +251,9 @@ object frmSellItems: TfrmSellItems
       end
     end
     object Panel1: TPanel
-      Left = 596
+      Left = 624
       Top = 0
-      Width = 700
+      Width = 701
       Height = 656
       Align = alClient
       BevelOuter = bvNone
@@ -314,7 +333,7 @@ object frmSellItems: TfrmSellItems
         AlignWithMargins = True
         Left = 57
         Top = 3
-        Width = 640
+        Width = 641
         Height = 650
         Align = alClient
         Caption = 'This Sale'
@@ -328,9 +347,9 @@ object frmSellItems: TfrmSellItems
         object gridSale: TDBGrid
           AlignWithMargins = True
           Left = 5
-          Top = 25
-          Width = 630
-          Height = 356
+          Top = 66
+          Width = 631
+          Height = 315
           Align = alClient
           DataSource = dsSale
           Font.Charset = ANSI_CHARSET
@@ -417,7 +436,7 @@ object frmSellItems: TfrmSellItems
           AlignWithMargins = True
           Left = 5
           Top = 387
-          Width = 630
+          Width = 631
           Height = 46
           Align = alBottom
           BevelOuter = bvNone
@@ -448,6 +467,7 @@ object frmSellItems: TfrmSellItems
             Font.Style = []
             ParentFont = False
             TabOrder = 0
+            TabStop = False
             OnClick = btnRemoveFromSaleClick
             ImageIndex = 22
             Images = DM.vilMain24
@@ -459,6 +479,7 @@ object frmSellItems: TfrmSellItems
             Width = 90
             Height = 28
             Hint = 'Discount for the whole sale, taken before tax'
+            TabStop = False
             ParentShowHint = False
             ShowHint = True
             TabOrder = 1
@@ -474,6 +495,7 @@ object frmSellItems: TfrmSellItems
             Style = csDropDownList
             ItemIndex = 0
             TabOrder = 2
+            TabStop = False
             Text = '$ Amount'
             OnChange = DiscountChange
             Items.Strings = (
@@ -485,7 +507,7 @@ object frmSellItems: TfrmSellItems
           AlignWithMargins = True
           Left = 5
           Top = 439
-          Width = 630
+          Width = 631
           Height = 206
           Align = alBottom
           BevelEdges = [beTop]
@@ -504,7 +526,7 @@ object frmSellItems: TfrmSellItems
             Top = 14
             Width = 67
             Height = 20
-            Caption = 'Sold date:'
+            Caption = '&Sold date:'
           end
           object lblSubtotalCaption: TLabel
             Left = 357
@@ -618,23 +640,23 @@ object frmSellItems: TfrmSellItems
             Font.Style = [fsBold]
             ParentFont = False
           end
-          object lblRcptNo: TLabel
+          object lblPaidBy: TLabel
             Left = 156
-            Top = 38
-            Width = 77
+            Top = 14
+            Width = 51
             Height = 20
-            Caption = 'Receipt No.'
+            Caption = 'Paid by:'
           end
           object lblCashReceived: TLabel
-            Left = 12
-            Top = 80
+            Left = 15
+            Top = 76
             Width = 94
             Height = 20
             Caption = 'Cash received:'
           end
           object lblChangeCaption: TLabel
-            Left = 12
-            Top = 110
+            Left = 156
+            Top = 71
             Width = 62
             Height = 21
             Caption = 'Change:'
@@ -646,11 +668,10 @@ object frmSellItems: TfrmSellItems
             ParentFont = False
           end
           object lblChange: TLabel
-            Left = 70
-            Top = 110
-            Width = 160
+            Left = 156
+            Top = 99
+            Width = 150
             Height = 21
-            Alignment = taRightJustify
             AutoSize = False
             Font.Charset = ANSI_CHARSET
             Font.Color = clWindowText
@@ -659,6 +680,18 @@ object frmSellItems: TfrmSellItems
             Font.Style = [fsBold]
             ParentFont = False
           end
+          object cbPaidBy: TComboBox
+            Left = 156
+            Top = 37
+            Width = 150
+            Height = 28
+            Hint = 'How the customer pays this sale'
+            Style = csDropDownList
+            ParentShowHint = False
+            ShowHint = True
+            TabOrder = 1
+            OnChange = PaidByChange
+          end
           object edSoldDate: TRzDateTimeEdit
             Left = 12
             Top = 37
@@ -666,35 +699,20 @@ object frmSellItems: TfrmSellItems
             Height = 28
             TabStop = False
             EditType = etDate
-            TabOrder = 3
+            TabOrder = 0
           end
           object edCashReceived: TRzNumericEdit
-            Left = 120
-            Top = 76
+            Left = 14
+            Top = 98
             Width = 110
             Height = 28
             Hint = 'Cash the customer hands over; the change is worked out below'
             ParentShowHint = False
             ShowHint = True
-            TabOrder = 4
+            TabOrder = 2
             OnChange = CashReceivedChange
             IntegersOnly = False
             DisplayFormat = ',0.00;(,0.00)'
-          end
-          object btnNewSale: TRzBitBtn
-            Left = 11
-            Top = 142
-            Width = 180
-            Height = 50
-            Hint = 'Clear the completed sale and start the next one'
-            Caption = 'New Sale / Clear'
-            ParentShowHint = False
-            ShowHint = True
-            TabOrder = 0
-            OnClick = btnNewSaleClick
-            ImageIndex = 48
-            Images = DM.vilMain24
-            Margin = 8
           end
           object btnCompleteSale: TRzBitBtn
             Left = 354
@@ -708,7 +726,7 @@ object frmSellItems: TfrmSellItems
             Font.Name = 'Segoe UI Semibold'
             Font.Style = [fsBold]
             ParentFont = False
-            TabOrder = 1
+            TabOrder = 3
             OnClick = btnCompleteSaleClick
             ImageIndex = 28
             Images = DM.vilMain24
@@ -723,11 +741,65 @@ object frmSellItems: TfrmSellItems
             HotTrack = True
             ParentShowHint = False
             ShowHint = True
-            TabOrder = 2
+            TabOrder = 4
             OnClick = btnPrintSalesReceiptClick
             ImageIndex = 65
             Images = DM.vilMain24
             Spacing = 0
+          end
+        end
+        object Panel2: TPanel
+          Left = 2
+          Top = 22
+          Width = 637
+          Height = 41
+          Align = alTop
+          BevelOuter = bvNone
+          TabOrder = 3
+          object lblRcptNo: TLabel
+            Left = 23
+            Top = 11
+            Width = 79
+            Height = 20
+            Caption = 'Receipt No.'
+          end
+          object btnTickets: TRzBitBtn
+            Left = 508
+            Top = -1
+            Width = 114
+            Height = 41
+            Hint = 'Sale ticket history: reprint or void a ticket'
+            Caption = 'Tickets...'
+            ParentShowHint = False
+            ShowHint = True
+            TabOrder = 0
+            TabStop = False
+            OnClick = btnTicketsClick
+            ImageIndex = 31
+            Images = DM.vilMain24
+            Margin = 5
+          end
+          object btnNewSale: TRzBitBtn
+            Left = 320
+            Top = -1
+            Width = 171
+            Height = 41
+            Hint = 'Clear the screen and start a new sale'
+            Caption = '&New Sale / Clear'
+            Font.Charset = ANSI_CHARSET
+            Font.Color = clWindowText
+            Font.Height = -15
+            Font.Name = 'Segoe UI'
+            Font.Style = []
+            ParentFont = False
+            ParentShowHint = False
+            ShowHint = True
+            TabOrder = 1
+            TabStop = False
+            OnClick = btnNewSaleClick
+            ImageIndex = 48
+            Images = DM.vilMain24
+            Margin = 8
           end
         end
       end
