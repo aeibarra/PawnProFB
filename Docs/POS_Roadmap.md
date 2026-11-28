@@ -21,7 +21,7 @@ Saved 2026-11-27. This is the order agreed for finishing the point-of-sale side 
 |---|---|---|---|
 | 1 | **Sale ticket history**: list past tickets by date or ticket number, see their lines, reprint, void | No | Built 2026-11-27 ([SaleTickets.pas](../SaleTickets.pas)); to test in the app |
 | 2 | **Payment type on a sale**: Cash / card / check, saved in `SALES.PAY_TYPE_NO` (today always 1 = Cash). End of Day then splits correctly | No | Built 2026-11-28: **Sell Items only** (Paid by list; one type per sale, no reference). Drawer and Quick Sale still save Cash |
-| 3 | **Letter sale receipt**, and the Letter purchase payout receipt (both stubs today) | No | Next |
+| 3 | **Letter sale receipt**, and the Letter purchase payout receipt (both stubs today) | No | Sale receipt built 2026-11-28 (`PrintLines`, Letter + 80 mm from one set of lines; Print button only, no auto-print). Purchase payout still a stub, waits for a store to ask |
 | 4 | **80 mm layouts**: pawn payment, layaway, sale, purchase payout; End of Day checked on a real roll; auto-cut and cash drawer in the Epson driver | **Yes** | Waiting for the printer |
 
 ## Later, or if the stores ask

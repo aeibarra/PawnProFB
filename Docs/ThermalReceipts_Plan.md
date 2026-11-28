@@ -204,7 +204,7 @@ Status: **Planned**, **In progress**, **Built** (compiles), **Tested** (printed 
 | 3 | Layaway opening receipt | `RepLayawayRcpt` | Planned | Letter exists; 80 mm routed, stub |
 | 4 | Layaway payment receipt | `RepLayawayRcpt` | Planned | Letter exists; 80 mm routed, stub |
 | 5 | Layaway payoff / pickup | (receipt 4) | Planned | "Paid in full" |
-| 6 | Sales receipt | new | Planned | Letter and 80 mm routed, both stubs; Sell Items Print button wired |
+| 6 | Sales receipt | `PrintLines` | Built | Letter and 80 mm from one set of lines (TDMReports.PrintSaleReceiptLines); reprint says REPRINT; 80 mm to check on the TM-T20IV |
 | 7 | Void receipt | new | Planned | After `VoidSale` |
 | 8 | Purchase payout slip | new | Planned | Routed; Letter and 80 mm both stubs; Payments tab button |
 | 9 | End of Day | `PrintLines` | Built | Letter and 80 mm; not yet printed on the TM-T20IV |

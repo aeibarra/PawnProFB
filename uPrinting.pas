@@ -72,7 +72,8 @@ type
   end;
 
   // One line of a simple listing printed by PrintLines (End of Day).
-  TPrintLineStyle = (plNormal, plHeading, plTotal, plNote);
+  // plCenter / plCenterBold: a centered line (receipt header).
+  TPrintLineStyle = (plNormal, plHeading, plTotal, plNote, plCenter, plCenterBold);
   TPrintLine = record
     Style: TPrintLineStyle;
     Text: string;
@@ -88,7 +89,7 @@ const
     ((True,  False),    // pawn payment: Letter, 80 mm
      (True,  False),    // layaway
      (False, False),    // purchase payout
-     (False, False),    // sale
+     (True,  True),     // sale (PrintLines; 80 mm still to check on the TM-T20IV)
      (True,  True));    // end of day (PrintLines, no ReportBuilder layout)
 
   // The documents listed in Printer Settings' "What prints where".
@@ -548,6 +549,17 @@ var
     Printer.Canvas.TextOut(X - Printer.Canvas.TextWidth(S), Y, S);
   end;
 
+  // Cut S (with '...') to fit MaxWidth, so it never runs into the columns.
+  function Fit(const S: string; MaxWidth: integer): string;
+  begin
+    Result := S;
+    if Printer.Canvas.TextWidth(Result) <= MaxWidth then
+      exit;
+    while (Length(Result) > 1) and (Printer.Canvas.TextWidth(Result + '...') > MaxWidth) do
+      SetLength(Result, Length(Result) - 1);
+    Result := TrimRight(Result) + '...';
+  end;
+
 begin
   OldIdx := Printer.PrinterIndex;
   if not SelectPrinter(T.PrinterName, T.Bin) then
@@ -604,6 +616,8 @@ begin
               end;
             plNote:
               SetFont(BaseSize - 2, [fsItalic]);
+            plCenterBold:
+              SetFont(BaseSize + 1, [fsBold]);
           else
             SetFont(BaseSize, []);
           end;
@@ -616,7 +630,15 @@ begin
               Printer.Canvas.LineTo(Right, Y);
               Inc(Y, LineH div 6);
             end;
-          Printer.Canvas.TextOut(Left, Y, L.Text);
+          if L.Style in [plCenter, plCenterBold] then
+            Printer.Canvas.TextOut(Left + (Right - Left - Printer.Canvas.TextWidth(Fit(L.Text, Right - Left))) div 2,
+                                   Y, Fit(L.Text, Right - Left))
+          else if L.Count <> '' then
+            Printer.Canvas.TextOut(Left, Y, Fit(L.Text, CountRight - Left - MM(12, DpiX)))
+          else if L.Amount <> '' then
+            Printer.Canvas.TextOut(Left, Y, Fit(L.Text, Right - Left - MM(22, DpiX)))
+          else
+            Printer.Canvas.TextOut(Left, Y, Fit(L.Text, Right - Left));
           if L.Count <> '' then
             TextRight(CountRight, L.Count);
           if L.Amount <> '' then

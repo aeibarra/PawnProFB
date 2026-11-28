@@ -249,6 +249,7 @@ type
     procedure PrintPurchasePayout80mm(PaymentNo: integer; const T: TPrintTarget);
     procedure PrintSaleReceiptLetter(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
     procedure PrintSaleReceipt80mm(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
+    procedure PrintSaleReceiptLines(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
   public
     procedure PrintToTray(const AReport: TppReport; const APrinterName, ATrayName: string);
     { Receipts find their printer themselves (uPrinting); nothing prints, after
@@ -272,7 +273,7 @@ implementation
 
 {%CLASSGROUP 'Vcl.Controls.TControl'}
 
-uses PawnDM, PawnGlobal, uPawnDialogs;
+uses System.Math, PawnDM, PawnGlobal, uPawnDialogs;
 
 {$R *.dfm}
 
@@ -553,14 +554,140 @@ begin
   ReceiptNotDesigned('80 mm purchase payout receipt', T);
 end;
 
+{ The sale receipt is a PrintLines listing (uPrinting), so Letter and 80 mm
+  are the same lines; PrintLines lays them out for the paper. }
 procedure TDMReports.PrintSaleReceiptLetter(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
 begin
-  ReceiptNotDesigned('Letter sale receipt', T);
+  PrintSaleReceiptLines(TicketNo, T, Reprint);
 end;
 
 procedure TDMReports.PrintSaleReceipt80mm(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
 begin
-  ReceiptNotDesigned('80 mm sale receipt', T);
+  PrintSaleReceiptLines(TicketNo, T, Reprint);
+end;
+
+{ One sale ticket, from what was saved (SALES / SALE_LINES): store header,
+  receipt number and date, each item (description, qty, price; its share of
+  the discount when there is one), subtotal, discount, tax, total, paid by.
+  A reprint says so, with the print date, so it can't pass for the original;
+  a voided ticket says VOIDED. }
+procedure TDMReports.PrintSaleReceiptLines(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
+var
+  Q: TFDQuery;
+  Lines: TArray<TPrintLine>;
+  SaleNo: integer;
+  S: string;
+
+  procedure Add(Style: TPrintLineStyle; const Text: string; const Count: string = '';
+    const Amount: string = '');
+  var
+    L: TPrintLine;
+  begin
+    L.Style := Style;
+    L.Text := Text;
+    L.Count := Count;
+    L.Amount := Amount;
+    Lines := Lines + [L];
+  end;
+
+  function Money(const C: Currency): string;
+  begin
+    if C < 0 then
+      Result := FormatCurr('-$,0.00', -C)
+    else
+      Result := FormatCurr('$,0.00', C);
+  end;
+
+begin
+  Lines := nil;
+  DM.RefreshStoreQry;
+
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := DM.ConnFB;
+    Q.SQL.Text :=
+      'select s.SALE_NO, s.SALE_DATE, s.CREATED, s.SUBTOTAL, s.DISCOUNT_TYPE, s.DISCOUNT_VALUE, ' +
+      '       s.DISCOUNT_AMOUNT, s.TAX_PERC, s.TAX_AMOUNT, s.TOTAL, s.SALE_STATUS, ' +
+      '       COALESCE(pt.PAYMENT_TYPE, ''Cash'') as PAY_TYPE ' +
+      'from SALES s left join PAYMENT_TYPES pt on pt.PAY_TYPE_NO = s.PAY_TYPE_NO ' +
+      'where s.SALE_TICKET_NO = :T';
+    Q.ParamByName('T').AsInteger := TicketNo;
+    Q.Open;
+    if Q.IsEmpty then
+      begin
+        PawnWarn(Format('Sale ticket %d was not found. Nothing was printed.', [TicketNo]), 'Print');
+        exit;
+      end;
+    SaleNo := Q.FieldByName('SALE_NO').AsInteger;
+
+    // Header
+    if Trim(DM.qryStoreSTORE_ADDR.AsString) <> '' then
+      Add(plCenter, Trim(DM.qryStoreSTORE_ADDR.AsString));
+    if Trim(DM.qryStoreSTORE_CITY_ST_ZIP.AsString) <> '' then
+      Add(plCenter, Trim(DM.qryStoreSTORE_CITY_ST_ZIP.AsString));
+    if Trim(DM.qryStoreSTORE_PHONE.AsString) <> '' then
+      Add(plCenter, FormatPhoneUSA(DM.qryStoreSTORE_PHONE.AsString));
+    Add(plCenter, '');
+    Add(plCenterBold, 'SALES RECEIPT');
+    Add(plCenter, Format('Receipt No. %d', [TicketNo]));
+    if Q.FieldByName('CREATED').IsNull then
+      S := FormatDateTime('mm/dd/yyyy', Q.FieldByName('SALE_DATE').AsDateTime)
+    else
+      S := FormatDateTime('mm/dd/yyyy', Q.FieldByName('SALE_DATE').AsDateTime) +
+           FormatDateTime('  hh:nn', Q.FieldByName('CREATED').AsDateTime);
+    Add(plCenter, S);
+    if Q.FieldByName('SALE_STATUS').AsString = SaleStatus_Voided then
+      Add(plCenterBold, '*** VOIDED ***');
+    if Reprint then
+      Add(plCenterBold, 'REPRINT ' + FormatDateTime('mm/dd/yyyy hh:nn', Now));
+
+    // Items
+    Add(plHeading, 'Item', 'Qty', 'Price');
+    with TFDQuery.Create(nil) do
+      try
+        Connection := DM.ConnFB;
+        SQL.Text :=
+          'select l.DESCRIPTION, l.ITEM_COUNT, l.SALE_PRICE, l.DISCOUNT_SHARE, i.INV_ITEM_BARCODE ' +
+          'from SALE_LINES l left join INVENTORY_ITEMS i on i.INV_ITEM_NO = l.INV_ITEM_NO ' +
+          'where l.SALE_NO = :S order by l.SALE_LINE_NO';
+        ParamByName('S').AsInteger := SaleNo;
+        Open;
+        while not Eof do
+          begin
+            S := Trim(FieldByName('DESCRIPTION').AsString);
+            if Trim(FieldByName('INV_ITEM_BARCODE').AsString) <> '' then
+              S := Trim(FieldByName('INV_ITEM_BARCODE').AsString) + '  ' + S;
+            Add(plNormal, S, IntToStr(Max(1, FieldByName('ITEM_COUNT').AsInteger)),
+                Money(FieldByName('SALE_PRICE').AsCurrency));
+            if FieldByName('DISCOUNT_SHARE').AsCurrency <> 0 then
+              Add(plNote, '      discount', '', Money(-FieldByName('DISCOUNT_SHARE').AsCurrency));
+            Next;
+          end;
+      finally
+        Free;
+      end;
+
+    // Totals
+    Add(plHeading, 'Subtotal', '', Money(Q.FieldByName('SUBTOTAL').AsCurrency));
+    if Q.FieldByName('DISCOUNT_AMOUNT').AsCurrency <> 0 then
+      begin
+        if Q.FieldByName('DISCOUNT_TYPE').AsString = SaleDiscount_Percent then
+          S := Format('Discount (%s%%)', [FormatFloat('0.##', Q.FieldByName('DISCOUNT_VALUE').AsFloat)])
+        else
+          S := 'Discount';
+        Add(plNormal, S, '', Money(-Q.FieldByName('DISCOUNT_AMOUNT').AsCurrency));
+      end;
+    Add(plNormal, Format('Tax (%s%%)', [FormatFloat('0.##', Q.FieldByName('TAX_PERC').AsFloat)]), '',
+        Money(Q.FieldByName('TAX_AMOUNT').AsCurrency));
+    Add(plTotal, 'TOTAL', '', Money(Q.FieldByName('TOTAL').AsCurrency));
+    Add(plNormal, 'Paid by ' + Q.FieldByName('PAY_TYPE').AsString);
+    Add(plCenter, '');
+    Add(plCenter, 'Thank you!');
+  finally
+    Q.Free;
+  end;
+
+  PrintLines(T, Format('Sales Receipt %d', [TicketNo]), [DM.qryStoreSTORE_NAME.AsString], Lines);
 end;
 
 end.
