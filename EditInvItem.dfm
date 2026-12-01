@@ -3,23 +3,23 @@ object frmEditInvItem: TfrmEditInvItem
   Top = 120
   BorderStyle = bsDialog
   Caption = 'Inventory Item'
-  ClientHeight = 491
-  ClientWidth = 654
+  ClientHeight = 536
+  ClientWidth = 760
   Color = clBtnFace
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
-  Font.Height = -13
+  Font.Height = -15
   Font.Name = 'Segoe UI'
   Font.Style = []
   Position = poScreenCenter
   OnClose = FormClose
   OnShow = FormShow
-  TextHeight = 17
+  TextHeight = 20
   object GroupBox1: TGroupBox
     AlignWithMargins = True
-    Left = 3
-    Top = 400
-    Width = 423
+    Left = 8
+    Top = 456
+    Width = 450
     Height = 66
     TabOrder = 1
     object btnSave: TRzBitBtn
@@ -75,131 +75,131 @@ object frmEditInvItem: TfrmEditInvItem
   end
   object GroupBox2: TGroupBox
     AlignWithMargins = True
-    Left = 3
-    Top = 3
-    Width = 423
-    Height = 393
+    Left = 8
+    Top = 2
+    Width = 450
+    Height = 448
     TabOrder = 0
     object Label1: TLabel
       Left = 16
-      Top = 63
-      Width = 80
-      Height = 17
+      Top = 128
+      Width = 92
+      Height = 20
       Caption = 'Item Barcode:'
     end
     object Label2: TLabel
-      Left = 16
-      Top = 110
-      Width = 30
-      Height = 17
+      Left = 18
+      Top = 186
+      Width = 34
+      Height = 20
       Caption = 'Type:'
     end
     object Label3: TLabel
-      Left = 143
-      Top = 109
-      Width = 30
-      Height = 17
+      Left = 145
+      Top = 185
+      Width = 35
+      Height = 20
       Caption = 'Style:'
     end
     object Label4: TLabel
-      Left = 256
-      Top = 110
-      Width = 36
-      Height = 17
+      Left = 264
+      Top = 186
+      Width = 41
+      Height = 20
       Caption = 'Metal:'
     end
     object Label7: TLabel
-      Left = 16
-      Top = 305
-      Width = 38
-      Height = 17
+      Left = 18
+      Top = 360
+      Width = 42
+      Height = 20
       Caption = 'Notes:'
     end
     object Label5: TLabel
-      Left = 181
-      Top = 63
-      Width = 40
-      Height = 17
+      Left = 215
+      Top = 128
+      Width = 47
+      Height = 20
       Caption = 'Weight'
       FocusControl = DBEdit4
     end
     object Label6: TLabel
-      Left = 245
-      Top = 63
-      Width = 15
-      Height = 17
+      Left = 289
+      Top = 128
+      Width = 17
+      Height = 20
       Caption = 'KT'
       FocusControl = DBEdit5
     end
     object Label8: TLabel
-      Left = 309
-      Top = 63
-      Width = 66
-      Height = 17
+      Left = 354
+      Top = 128
+      Width = 76
+      Height = 20
       Caption = 'Size Length'
       FocusControl = DBEdit6
     end
     object Label9: TLabel
-      Left = 109
-      Top = 63
-      Width = 51
-      Height = 17
+      Left = 141
+      Top = 128
+      Width = 59
+      Height = 20
       Caption = 'Quantity:'
       FocusControl = edItemCount
     end
     object Label10: TLabel
-      Left = 16
-      Top = 206
-      Width = 56
-      Height = 17
+      Left = 18
+      Top = 302
+      Width = 63
+      Height = 20
       Caption = 'Unit Cost:'
     end
     object Label11: TLabel
-      Left = 96
-      Top = 206
-      Width = 58
-      Height = 17
+      Left = 98
+      Top = 302
+      Width = 66
+      Height = 20
       Caption = 'Unit Price:'
     end
     object Label12: TLabel
       Left = 16
-      Top = 16
-      Width = 56
-      Height = 17
+      Top = 12
+      Width = 63
+      Height = 20
       Caption = 'Category:'
     end
     object lblDescription: TLabel
       Left = 16
-      Top = 255
-      Width = 69
-      Height = 17
+      Top = 69
+      Width = 79
+      Height = 20
       Caption = 'Description:'
       FocusControl = edDescription
     end
     object Label13: TLabel
-      Left = 16
-      Top = 156
-      Width = 34
-      Height = 17
+      Left = 18
+      Top = 246
+      Width = 39
+      Height = 20
       Caption = 'Brand'
     end
     object DBEdit1: TDBEdit
       Left = 16
-      Top = 81
-      Width = 82
-      Height = 25
+      Top = 151
+      Width = 114
+      Height = 28
       TabStop = False
       Color = clBtnFace
       DataField = 'InvItemBarcode'
       DataSource = dsInvItems
       ReadOnly = True
-      TabOrder = 1
+      TabOrder = 2
     end
     object DBLookupComboBox1: TDBLookupComboBox
-      Left = 16
-      Top = 129
+      Left = 18
+      Top = 209
       Width = 112
-      Height = 25
+      Height = 28
       Color = clBtnFace
       DataField = 'JType'
       DataSource = dsInvItems
@@ -207,14 +207,14 @@ object frmEditInvItem: TfrmEditInvItem
       ListField = 'J_TYPE_DESC'
       ListSource = dsTypes
       ReadOnly = True
-      TabOrder = 6
+      TabOrder = 7
       TabStop = False
     end
     object DBLookupComboBox2: TDBLookupComboBox
-      Left = 139
-      Top = 129
+      Left = 141
+      Top = 209
       Width = 112
-      Height = 25
+      Height = 28
       Color = clBtnFace
       DataField = 'JStyle'
       DataSource = dsInvItems
@@ -222,14 +222,14 @@ object frmEditInvItem: TfrmEditInvItem
       ListField = 'J_STYLE_DESC'
       ListSource = dsStyles
       ReadOnly = True
-      TabOrder = 7
+      TabOrder = 8
       TabStop = False
     end
     object DBLookupComboBox3: TDBLookupComboBox
-      Left = 262
-      Top = 129
+      Left = 264
+      Top = 209
       Width = 112
-      Height = 25
+      Height = 28
       Color = clBtnFace
       DataField = 'JMetal'
       DataSource = dsInvItems
@@ -237,89 +237,89 @@ object frmEditInvItem: TfrmEditInvItem
       ListField = 'J_METAL_DESC'
       ListSource = dsMetal
       ReadOnly = True
-      TabOrder = 8
+      TabOrder = 9
       TabStop = False
     end
     object DBMemo1: TDBMemo
-      Left = 16
-      Top = 324
-      Width = 345
+      Left = 18
+      Top = 381
+      Width = 412
       Height = 56
       DataField = 'Note'
       DataSource = dsInvItems
       TabOrder = 14
     end
     object DBEdit4: TDBEdit
-      Left = 181
-      Top = 81
-      Width = 57
-      Height = 25
+      Left = 215
+      Top = 151
+      Width = 65
+      Height = 28
       TabStop = False
       Color = clBtnFace
       DataField = 'Weight'
       DataSource = dsInvItems
       ReadOnly = True
-      TabOrder = 3
+      TabOrder = 4
     end
     object DBEdit5: TDBEdit
-      Left = 245
-      Top = 81
+      Left = 289
+      Top = 151
       Width = 57
-      Height = 25
+      Height = 28
       TabStop = False
       Color = clBtnFace
       DataField = 'KT'
       DataSource = dsInvItems
       ReadOnly = True
-      TabOrder = 4
+      TabOrder = 5
     end
     object DBEdit6: TDBEdit
-      Left = 309
-      Top = 81
-      Width = 65
-      Height = 25
+      Left = 354
+      Top = 151
+      Width = 76
+      Height = 28
       TabStop = False
       Color = clBtnFace
       DataField = 'SizeLength'
       DataSource = dsInvItems
       ReadOnly = True
-      TabOrder = 5
+      TabOrder = 6
     end
     object edItemCount: TDBEdit
-      Left = 109
-      Top = 81
+      Left = 141
+      Top = 151
       Width = 65
-      Height = 25
+      Height = 28
       DataField = 'InvItemCount'
       DataSource = dsInvItems
-      TabOrder = 2
+      TabOrder = 3
     end
     object DBEdit2: TDBEdit
-      Left = 16
-      Top = 226
+      Left = 18
+      Top = 325
       Width = 73
-      Height = 25
+      Height = 28
       TabStop = False
       Color = clBtnFace
       DataField = 'UnitCost'
       DataSource = dsInvItems
       ReadOnly = True
-      TabOrder = 9
-    end
-    object DBEdit3: TDBEdit
-      Left = 96
-      Top = 226
-      Width = 73
-      Height = 25
-      DataField = 'UnitPrice'
-      DataSource = dsInvItems
       TabOrder = 10
     end
+    object DBEdit3: TDBEdit
+      Left = 98
+      Top = 325
+      Width = 73
+      Height = 28
+      DataField = 'UnitPrice'
+      DataSource = dsInvItems
+      TabOrder = 11
+    end
     object DBRadioGroup1: TDBRadioGroup
-      Left = 208
-      Top = 163
+      Left = 233
+      Top = 246
       Width = 129
-      Height = 95
+      Height = 115
       Caption = 'Status'
       DataField = 'InvItemStatus'
       DataSource = dsInvItems
@@ -339,8 +339,8 @@ object frmEditInvItem: TfrmEditInvItem
     object DBLookupComboBox4: TDBLookupComboBox
       Left = 16
       Top = 35
-      Width = 286
-      Height = 25
+      Width = 346
+      Height = 28
       Color = clBtnFace
       DataField = 'InvCatNo'
       DataSource = dsInvItems
@@ -353,18 +353,18 @@ object frmEditInvItem: TfrmEditInvItem
     end
     object edDescription: TDBEdit
       Left = 16
-      Top = 274
-      Width = 345
-      Height = 25
+      Top = 91
+      Width = 414
+      Height = 28
       DataField = 'Description'
       DataSource = dsInvItems
-      TabOrder = 11
+      TabOrder = 1
     end
     object cbBrand: TDBComboBox
-      Left = 16
-      Top = 176
+      Left = 18
+      Top = 268
       Width = 154
-      Height = 25
+      Height = 28
       Color = clBtnFace
       DataField = 'InvItemBrand'
       DataSource = dsInvItems
@@ -374,25 +374,25 @@ object frmEditInvItem: TfrmEditInvItem
     end
   end
   object dsTypes: TDataSource
-    Left = 474
-    Top = 32
+    Left = 572
+    Top = 30
   end
   object dsStyles: TDataSource
-    Left = 530
-    Top = 32
+    Left = 628
+    Top = 30
   end
   object dsMetal: TDataSource
-    Left = 586
-    Top = 32
+    Left = 684
+    Top = 30
   end
   object dsInvItems: TDataSource
-    Left = 554
-    Top = 104
+    Left = 655
+    Top = 91
   end
   object dsCategories: TDataSource
     DataSet = qryCategories
-    Left = 482
-    Top = 152
+    Left = 557
+    Top = 157
   end
   object qryCategories: TFDQuery
     Connection = DM.ConnFB
@@ -400,8 +400,8 @@ object frmEditInvItem: TfrmEditInvItem
       'SELECT INV_CAT_NO, INV_CATEGORY'
       'FROM INV_CATEGORIES'
       'ORDER BY INV_CATEGORY')
-    Left = 482
-    Top = 104
+    Left = 564
+    Top = 93
     object qryCategoriesINV_CAT_NO: TIntegerField
       FieldName = 'INV_CAT_NO'
       Origin = 'INV_CAT_NO'
@@ -420,8 +420,8 @@ object frmEditInvItem: TfrmEditInvItem
       'FROM INVENTORY_ITEMS'
       'WHERE INV_ITEM_BRAND IS NOT NULL'
       'ORDER BY INV_ITEM_BRAND')
-    Left = 482
-    Top = 208
+    Left = 526
+    Top = 253
     object qryBrandsINV_ITEM_BRAND: TWideStringField
       FieldName = 'INV_ITEM_BRAND'
       Origin = 'INV_ITEM_BRAND'

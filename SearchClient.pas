@@ -1037,6 +1037,19 @@ begin
     frmClients.RefreshCurrentTransaction;
 end;
 
+{ The receipt buttons show where they print: the Letter printer icon, or the
+  ticket printer icon when that receipt prints 80 mm on this PC. }
+function ReceiptButtonImage(Doc: TPrintDoc): integer;
+const
+  ImgLetterPrinter = 3;    // DM.vilMain24
+  ImgTicketPrinter = 65;   // DM.vilMain24: ReceiptPrinter
+begin
+  if PrintsThermal(Doc) then
+    Result := ImgTicketPrinter
+  else
+    Result := ImgLetterPrinter;
+end;
+
 { Reloads the transactions and items, then puts the cursor back on the same
   transaction and item. By key, not by row number: the transaction list is
   ordered by TRAN_STATUS first, so a status change moves the row and a plain
@@ -1166,6 +1179,7 @@ begin
   UpdatePayReceiptButton;
   btnPrintEnvLabel.Visible := CanPrint(pdEnvelopeLabel);
   btnLayawayRcpt.Visible := CanPrint(pdLayawayRcpt);
+  btnLayawayRcpt.ImageIndex := ReceiptButtonImage(pdLayawayRcpt);
 
   DM.RefreshStoreQry;
 
@@ -1660,7 +1674,10 @@ var
   Doc: TPrintDoc;
 begin
   btnPrintPayReceipt.Visible := PaymentReceiptDoc(TabTranType, Doc) and CanPrint(Doc);
+  if btnPrintPayReceipt.Visible then
+    btnPrintPayReceipt.ImageIndex := ReceiptButtonImage(Doc);
 end;
+
 
 { The selected payment's receipt, by transaction type (uPrinting decides the
   printer and the Letter / 80 mm version):

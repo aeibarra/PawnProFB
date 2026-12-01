@@ -132,6 +132,10 @@ function ResolvePrintTarget(const S: TPrinterSettings; const O: TStorePrintOptio
 { This PC has a printer set for Doc (drives the print buttons' visibility). }
 function CanPrint(Doc: TPrintDoc): boolean;
 
+{ Doc would print its 80 mm version on this PC (the store chose 80 mm and
+  this PC has a receipt printer). Lets a button show which printer it uses. }
+function PrintsThermal(Doc: TPrintDoc): boolean;
+
 { Where Doc prints on this PC. False, after telling the user what to set up,
   when no printer is set or the one set is not installed here: nothing must
   silently go to whatever printer Windows or ReportBuilder falls back to. }
@@ -394,6 +398,13 @@ begin
     end;
 
   Result := T.PrinterName <> '';
+end;
+
+function PrintsThermal(Doc: TPrintDoc): boolean;
+var
+  T: TPrintTarget;
+begin
+  Result := ResolvePrintTarget(AppPrinterSettings, AppStorePrintOptions, Doc, T) and T.Thermal;
 end;
 
 function CanPrint(Doc: TPrintDoc): boolean;
