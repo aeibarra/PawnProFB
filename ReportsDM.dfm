@@ -961,7 +961,7 @@ object DMReports: TDMReports
         Font.Style = []
         Lines.Strings = (
           
-            'PLEASE READ: 1, the undersigned pawner, have carefully read the ' +
+            'PLEASE READ: I, the undersigned pawner, have carefully read the ' +
             'terms and conditions of this pawn and agree to them.')
         RemoveEmptyLines = False
         Transparent = True

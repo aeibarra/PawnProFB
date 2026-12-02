@@ -656,6 +656,14 @@ begin
   AddLine(Lines, plTotal, 'BALANCE', '', MoneyText(LayawayBalance));
   if (LayawayBalance > 0) and not qryLayawayRcptTranMaturity.IsNull then
     AddLine(Lines, plNormal, 'Pay in full by', '', DateText(qryLayawayRcptTranMaturity));
+
+  // As on the Letter receipt; two lines, it does not fit on one.
+  AddLine(Lines, plCenter, '');
+  AddLine(Lines, plCenterBold, 'NO DEVOLUCIONES');
+  AddLine(Lines, plCenterBold, 'NO REFUNDS');
+  AddLine(Lines, plCenter, '');
+  AddLine(Lines, plCenter, '');
+  AddLine(Lines, plNormal, 'Sign / Firma: ' + StringOfChar('_', 20));
   AddLine(Lines, plCenter, '');
   AddLine(Lines, plCenter, 'Thank you!');
 
