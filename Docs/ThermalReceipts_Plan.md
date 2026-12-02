@@ -146,7 +146,7 @@ The Clients screen's **Print Payment Receipt** (Payments tab) prints the selecte
   - **Expected cash** = cash sales - cash refunds + pawn and layaway payments - new loans - purchases
 - Pawn and layaway payments count as cash: no screen records a payment method (`PAYMENTS.PAY_METHOD` is always 1). Payments recorded on a purchase are only noted, not counted.
 - Report only: no opening cash or counted cash is entered or saved. If the stores want Over / Short, that needs a small table (schema change).
-- Prints through `uPrinting.PrintLines` (the Windows driver, no ReportBuilder layout), so both versions are real.
+- Prints through `uPrinting.PrintLines` (no ReportBuilder layout), so both versions are real.
 
 ### 10. Jewelry price tags — new, on a separate label printer
 
@@ -197,18 +197,31 @@ Status: **Planned**, **In progress**, **Built** (compiles), **Tested** (printed 
 
 | # | Receipt | Report | Status | Notes |
 |---|---|---|---|---|
-| — | TM-T20IV setup (driver, paper, cut) | — | Planned | Ethernet model |
+| — | TM-T20IV setup (driver, paper, cut) | — | Tested | APD 6 driver; 80 mm receipts bypass it (raw ESC/POS, see below) |
 | — | `ReceiptPrinter` setting | — | Built | uPrinting + Printer Settings screen |
-| 1 | Pawn payment receipt | `RepPrintPayReceipt` / `PrintLines` | Built | Letter exists; 80 mm built (PrintPaymentReceipt80mm), pending test on the TM-T20IV |
+| 1 | Pawn payment receipt | `RepPrintPayReceipt` / `PrintLines` | Tested | Letter exists; 80 mm (PrintPaymentReceipt80mm) printed on the TM-T20IV 2026-12-01; Qty at the right edge |
 | 2 | Pawn redeem receipt | (receipt 1) | Planned | Heading + items returned |
-| 3 | Layaway opening receipt | `RepLayawayRcpt` / `PrintLines` | Built | Letter exists; 80 mm built (PrintLayawayReceipt80mm, items, payments, balance, PAID IN FULL), pending test |
-| 4 | Layaway payment receipt | `RepLayawayRcpt` / `PrintLines` | Built | Same receipt as 3 (lists every payment); pending test |
+| 3 | Layaway opening receipt | `RepLayawayRcpt` / `PrintLines` | Tested | Letter exists; 80 mm (PrintLayawayReceipt80mm, items, payments, balance, PAID IN FULL) printed 2026-12-01 |
+| 4 | Layaway payment receipt | `RepLayawayRcpt` / `PrintLines` | Tested | Same receipt as 3 (lists every payment) |
 | 5 | Layaway payoff / pickup | (receipt 4) | Planned | "Paid in full" |
-| 6 | Sales receipt | `PrintLines` | Built | Letter and 80 mm from one set of lines (TDMReports.PrintSaleReceiptLines); reprint says REPRINT; 80 mm to check on the TM-T20IV |
+| 6 | Sales receipt | `PrintLines` | Built | Letter and 80 mm from one set of lines (TDMReports.PrintSaleReceiptLines); reprint says REPRINT; 80 mm printed on the TM-T20IV 2026-12-01 |
 | 7 | Void receipt | new | Planned | After `VoidSale` |
 | 8 | Purchase payout slip | new | Planned | Routed; Letter and 80 mm both stubs; Payments tab button |
-| 9 | End of Day | `PrintLines` | Built | Letter and 80 mm; not yet printed on the TM-T20IV |
+| 9 | End of Day | `PrintLines` | Tested | Letter and 80 mm; 80 mm printed on the TM-T20IV 2026-12-01 |
 | 10 | Jewelry price tags | new | Planned | Label printer, not the TM-T20IV; ask Richard for his printer and tag size |
+
+## How 80 mm receipts print (raw ESC/POS)
+
+Found while testing on the TM-T20IV, 2026-12-01:
+
+- **The Epson driver shifts rows sideways.** Through the Windows driver (APD 6), some rows of a receipt printed several millimetres to the right, by a different amount and on different rows on each print. It happened with text, with TA_CENTER, in every DPI mode, and even with the whole receipt sent as one image. Every value the code gave Windows was correct.
+- **The fix: the driver is bypassed.** `PrintLines` draws the 80 mm receipt on a black-and-white bitmap at the printer's resolution (203 dpi, 576 dots = 72 mm). `SendEscPosRaster` sends it straight to the printer as raw ESC/POS (`GS v 0` raster, then feed and `GS V` cut) with the RAW datatype. Every dot lands where it was drawn.
+- **Consequences:**
+  - PawnPro sends the paper cut. The driver's *Cut at end of document* no longer applies to these receipts.
+  - The driver's cash-drawer kick does not apply either. Add `ESC p` to the raw data when a store with a drawer asks.
+  - The receipt printer must understand ESC/POS. Epson does; a Star printer needs ESC/POS mode.
+  - Letter receipts are unchanged: they print through the Windows driver.
+- **Look:** Arial (darker on thermal paper than Segoe UI), 9 pt, no extra line spacing, the address right under the store name. A count with no amount (pawn items, Qty) goes to the right edge so descriptions get the room.
 
 ## Open questions
 

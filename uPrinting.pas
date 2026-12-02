@@ -155,7 +155,7 @@ procedure PrintLines(const T: TPrintTarget; const DocTitle: string;
 implementation
 
 uses
-  Winapi.Windows, Winapi.WinSpool, System.IniFiles, System.Math, Vcl.Printers, Vcl.Graphics,
+  Winapi.Windows, Winapi.WinSpool, System.Types, System.Classes, System.IniFiles, System.Math, Vcl.Printers, Vcl.Graphics,
   PawnGlobal, PawnDM, uPawnDialogs;
 
 const
@@ -528,20 +528,121 @@ begin
   end;
 end;
 
+{ Sends Bmp rows 0..Height-1 to an ESC/POS receipt printer as raw raster data
+  (GS v 0), then feeds and cuts. The Windows driver is bypassed: the TM-T20IV
+  driver shifted some rows sideways - text and even a driver-printed image -
+  by a different amount on each print, while raw raster prints every dot where
+  it was drawn. }
+function SendEscPosRaster(const PrinterName, DocTitle: string; Bmp: TBitmap;
+  Height, WidthDots: integer): boolean;
+const
+  BandRows = 256;
+var
+  Data: TBytesStream;
+  WBytes, X, Y, Y0, H, Bit, Dot: integer;
+  Row: PByte;
+  B: Byte;
+  hPrn: THandle;
+  DI: TDocInfo1;
+  Written: DWORD;
+
+  procedure Put(const A: array of Byte);
+  begin
+    Data.WriteBuffer(A[0], Length(A));
+  end;
+
+begin
+  Result := False;
+  WBytes := WidthDots div 8;
+  Data := TBytesStream.Create;
+  try
+    Put([$1B, $40]);                                    // ESC @: initialize
+    Y0 := 0;
+    while Y0 < Height do
+      begin
+        H := Min(BandRows, Height - Y0);
+        Put([$1D, $76, $30, 0, WBytes and $FF, WBytes shr 8, H and $FF, H shr 8]);  // GS v 0
+        for Y := Y0 to Y0 + H - 1 do
+          begin
+            Row := Bmp.ScanLine[Y];                     // pf24bit: B,G,R per dot
+            for X := 0 to WBytes - 1 do
+              begin
+                B := 0;
+                for Bit := 0 to 7 do
+                  begin
+                    Dot := X * 8 + Bit;
+                    if (Dot < Bmp.Width) and
+                       (Row[Dot * 3] + Row[Dot * 3 + 1] + Row[Dot * 3 + 2] < 384) then
+                      B := B or ($80 shr Bit);
+                  end;
+                Data.WriteBuffer(B, 1);
+              end;
+          end;
+        Inc(Y0, H);
+      end;
+    Put([$1B, $64, 4]);                                 // ESC d 4: feed past the cutter
+    Put([$1D, $56, 66, 0]);                             // GS V 66 0: cut
+
+    if not OpenPrinter(PChar(PrinterName), hPrn, nil) then
+      exit;
+    try
+      DI.pDocName := PChar('PawnPro ' + DocTitle);
+      DI.pOutputFile := nil;
+      DI.pDatatype := 'RAW';
+      if StartDocPrinter(hPrn, 1, @DI) = 0 then
+        exit;
+      try
+        StartPagePrinter(hPrn);
+        Result := WritePrinter(hPrn, Data.Memory, Data.Size, Written) and (Written = DWORD(Data.Size));
+        EndPagePrinter(hPrn);
+      finally
+        EndDocPrinter(hPrn);
+      end;
+    finally
+      ClosePrinter(hPrn);
+    end;
+  finally
+    Data.Free;
+  end;
+end;
+
 procedure PrintLines(const T: TPrintTarget; const DocTitle: string;
   const Header: array of string; const Lines: array of TPrintLine);
 var
-  OldIdx, DpiX, DpiY, Margin, Left, Right, CountRight, Y, LineH, BaseSize, I: integer;
+  OldIdx, DpiX, DpiY, Margin, Left, Right, CountRight, Y, LineH, BaseSize, PageH, WidthDots: integer;
   L: TPrintLine;
+  Bmp: TBitmap;     // 80 mm: the whole receipt is drawn here, then sent raw
+  C: TCanvas;       // where the lines are drawn: Bmp.Canvas or Printer.Canvas
+  IC: HDC;
 
   function MM(const Millimeters: Double; Dpi: integer): integer;
   begin
     Result := Round(Millimeters / 25.4 * Dpi);
   end;
 
-  procedure NeedRoom(Height: integer);
+  procedure ClearRows(FromRow: integer);
   begin
-    if Y + Height > Printer.PageHeight - Margin then
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := clWhite;
+    C.FillRect(Rect(0, FromRow, Bmp.Width, Bmp.Height));
+    C.Brush.Style := bsClear;
+  end;
+
+  procedure NeedRoom(Height: integer);
+  var
+    OldH: integer;
+  begin
+    if Assigned(Bmp) then
+      begin
+        // a roll has no pages: just make the picture longer
+        if Y + Height + Margin > Bmp.Height then
+          begin
+            OldH := Bmp.Height;
+            Bmp.Height := OldH + MM(150, DpiY);
+            ClearRows(OldH);
+          end;
+      end
+    else if Y + Height > PageH - Margin then
       begin
         Printer.NewPage;
         Y := Margin;
@@ -550,112 +651,179 @@ var
 
   procedure SetFont(Size: integer; Style: TFontStyles);
   begin
-    Printer.Canvas.Font.Size := Size;
-    Printer.Canvas.Font.Style := Style;
-    LineH := Round(Printer.Canvas.TextHeight('Xg') * 1.25);
+    // Height in printer dots, so the size never depends on the canvas'
+    // PixelsPerInch (the bitmap's is the screen's).
+    C.Font.Height := -MulDiv(Size, DpiY, 72);
+    C.Font.Style := Style;
+    // Segoe UI's text height already has some space in it: none added on the
+    // 80 mm roll (keeps the receipt short), a little on Letter.
+    if Assigned(Bmp) then
+      LineH := C.TextHeight('Xg')
+    else
+      LineH := Round(C.TextHeight('Xg') * 1.25);
+  end;
+
+  procedure TextCenter(const S: string);
+  begin
+    C.TextOut((Left + Right - C.TextWidth(S)) div 2, Y, S);
   end;
 
   procedure TextRight(X: integer; const S: string);
   begin
-    Printer.Canvas.TextOut(X - Printer.Canvas.TextWidth(S), Y, S);
+    C.TextOut(X - C.TextWidth(S), Y, S);
   end;
 
   // Cut S (with '...') to fit MaxWidth, so it never runs into the columns.
   function Fit(const S: string; MaxWidth: integer): string;
   begin
     Result := S;
-    if Printer.Canvas.TextWidth(Result) <= MaxWidth then
+    if C.TextWidth(Result) <= MaxWidth then
       exit;
-    while (Length(Result) > 1) and (Printer.Canvas.TextWidth(Result + '...') > MaxWidth) do
+    while (Length(Result) > 1) and (C.TextWidth(Result + '...') > MaxWidth) do
       SetLength(Result, Length(Result) - 1);
     Result := TrimRight(Result) + '...';
   end;
 
+  procedure DrawLines;
+  var
+    I: integer;
+  begin
+    // 80 mm: Arial, whose regular strokes are heavier than Segoe UI's and
+    // print darker on thermal paper (as the Cashdirect 3" receipt did).
+    if Assigned(Bmp) then
+      C.Font.Name := 'Arial'
+    else
+      C.Font.Name := 'Segoe UI';
+    CountRight := Right - (Right - Left) * 30 div 100;
+    Y := Margin;
+
+    for I := Low(Header) to High(Header) do
+      begin
+        SetFont(BaseSize + 1, [fsBold]);
+        NeedRoom(LineH);
+        TextCenter(Fit(Header[I], Right - Left));
+        Inc(Y, LineH);
+      end;
+    if not Assigned(Bmp) then
+      Inc(Y, LineH div 2);   // 80 mm: the address follows the store name directly
+
+    for I := Low(Lines) to High(Lines) do
+      begin
+        L := Lines[I];
+        case L.Style of
+          plHeading:
+            begin
+              SetFont(BaseSize, [fsBold]);
+              Inc(Y, LineH div 2);
+            end;
+          plTotal:
+            begin
+              SetFont(BaseSize + 2, [fsBold]);
+              Inc(Y, LineH div 3);
+            end;
+          plNote:
+            SetFont(BaseSize - 2, [fsItalic]);
+          plCenterBold:
+            SetFont(BaseSize + 1, [fsBold]);
+        else
+          SetFont(BaseSize, []);
+        end;
+        NeedRoom(LineH);
+        if L.Style in [plHeading, plTotal] then
+          begin
+            // a rule above, so the sections read as blocks
+            C.Pen.Width := Max(1, DpiY div 150);
+            C.MoveTo(Left, Y);
+            C.LineTo(Right, Y);
+            Inc(Y, LineH div 6);
+          end;
+        if L.Style in [plCenter, plCenterBold] then
+          TextCenter(Fit(L.Text, Right - Left))
+        else if (L.Count <> '') and (L.Amount = '') then
+          // a count with no amount (pawn items, Qty): count at the right edge,
+          // so the description gets the room
+          C.TextOut(Left, Y, Fit(L.Text, Right - Left - MM(12, DpiX)))
+        else if L.Count <> '' then
+          C.TextOut(Left, Y, Fit(L.Text, CountRight - Left - MM(12, DpiX)))
+        else if L.Amount <> '' then
+          C.TextOut(Left, Y, Fit(L.Text, Right - Left - MM(22, DpiX)))
+        else
+          C.TextOut(Left, Y, Fit(L.Text, Right - Left));
+        if (L.Count <> '') and (L.Amount = '') then
+          TextRight(Right, L.Count)
+        else if L.Count <> '' then
+          TextRight(CountRight, L.Count);
+        if L.Amount <> '' then
+          TextRight(Right, L.Amount);
+        Inc(Y, LineH);
+      end;
+  end;
+
 begin
+  if T.Thermal then
+    begin
+      // 80 mm roll: draw at the printer's own resolution, then send raw ESC/POS.
+      DpiX := 203;
+      DpiY := 203;
+      WidthDots := 576;                                // 72 mm at 203 dpi
+      IC := CreateIC('WINSPOOL', PChar(T.PrinterName), nil, nil);
+      if IC <> 0 then
+        try
+          if GetDeviceCaps(IC, LOGPIXELSX) > 0 then
+            begin
+              DpiX := GetDeviceCaps(IC, LOGPIXELSX);
+              DpiY := GetDeviceCaps(IC, LOGPIXELSY);
+              WidthDots := (GetDeviceCaps(IC, HORZRES) div 8) * 8;   // whole bytes
+            end;
+        finally
+          DeleteDC(IC);
+        end;
+      BaseSize := 9;
+      Margin := MM(2, DpiY);
+      Left := MM(1, DpiX);
+      Right := WidthDots - MM(1, DpiX);
+      Bmp := TBitmap.Create;
+      try
+        Bmp.PixelFormat := pf24bit;
+        Bmp.SetSize(WidthDots, MM(150, DpiY));
+        C := Bmp.Canvas;
+        C.Font.Quality := fqNonAntialiased;            // pure black: no grey edges
+        C.Font.Color := clBlack;
+        C.Pen.Color := clBlack;
+        ClearRows(0);
+        DrawLines;
+        if not SendEscPosRaster(T.PrinterName, DocTitle, Bmp, Min(Y + Margin, Bmp.Height), WidthDots) then
+          PawnWarn(Format('Could not send the receipt to "%s" (Windows error %d). Nothing was printed.',
+                          [T.PrinterName, GetLastError]), 'Print ' + DocTitle, nil);
+      finally
+        Bmp.Free;
+      end;
+      exit;
+    end;
+
+  // Letter: through the Windows driver.
+  Bmp := nil;
   OldIdx := Printer.PrinterIndex;
   if not SelectPrinter(T.PrinterName, T.Bin) then
-    exit;   // GetPrintTarget already checked and told the user
+    begin
+      PawnWarn(Format('Could not select the printer "%s". Nothing was printed.', [T.PrinterName]),
+               'Print ' + DocTitle, nil);
+      exit;
+    end;
   try
     Printer.Title := 'PawnPro ' + DocTitle;
     Printer.BeginDoc;
     try
       DpiX := GetDeviceCaps(Printer.Handle, LOGPIXELSX);
       DpiY := GetDeviceCaps(Printer.Handle, LOGPIXELSY);
-      Printer.Canvas.Font.Name := 'Segoe UI';
-      if T.Thermal then
-        begin
-          // 80 mm roll, about 72 mm printable: use (almost) all of it.
-          BaseSize := 9;
-          Margin := MM(2, DpiY);
-          Left := MM(1, DpiX);
-          Right := Printer.PageWidth - MM(1, DpiX);
-        end
-      else
-        begin
-          // Letter: a readable column, not stretched across the page.
-          BaseSize := 11;
-          Margin := MM(15, DpiY);
-          Left := MM(20, DpiX);
-          Right := Min(Printer.PageWidth - MM(20, DpiX), Left + MM(150, DpiX));
-        end;
-      CountRight := Right - (Right - Left) * 30 div 100;
-      Y := Margin;
-
-      for I := Low(Header) to High(Header) do
-        begin
-          SetFont(BaseSize + 1, [fsBold]);
-          NeedRoom(LineH);
-          Printer.Canvas.TextOut(Left + (Right - Left - Printer.Canvas.TextWidth(Header[I])) div 2,
-                                 Y, Header[I]);
-          Inc(Y, LineH);
-        end;
-      Inc(Y, LineH div 2);
-
-      for I := Low(Lines) to High(Lines) do
-        begin
-          L := Lines[I];
-          case L.Style of
-            plHeading:
-              begin
-                SetFont(BaseSize, [fsBold]);
-                Inc(Y, LineH div 2);
-              end;
-            plTotal:
-              begin
-                SetFont(BaseSize + 2, [fsBold]);
-                Inc(Y, LineH div 3);
-              end;
-            plNote:
-              SetFont(BaseSize - 2, [fsItalic]);
-            plCenterBold:
-              SetFont(BaseSize + 1, [fsBold]);
-          else
-            SetFont(BaseSize, []);
-          end;
-          NeedRoom(LineH);
-          if L.Style in [plHeading, plTotal] then
-            begin
-              // a rule above, so the sections read as blocks
-              Printer.Canvas.Pen.Width := Max(1, DpiY div 150);
-              Printer.Canvas.MoveTo(Left, Y);
-              Printer.Canvas.LineTo(Right, Y);
-              Inc(Y, LineH div 6);
-            end;
-          if L.Style in [plCenter, plCenterBold] then
-            Printer.Canvas.TextOut(Left + (Right - Left - Printer.Canvas.TextWidth(Fit(L.Text, Right - Left))) div 2,
-                                   Y, Fit(L.Text, Right - Left))
-          else if L.Count <> '' then
-            Printer.Canvas.TextOut(Left, Y, Fit(L.Text, CountRight - Left - MM(12, DpiX)))
-          else if L.Amount <> '' then
-            Printer.Canvas.TextOut(Left, Y, Fit(L.Text, Right - Left - MM(22, DpiX)))
-          else
-            Printer.Canvas.TextOut(Left, Y, Fit(L.Text, Right - Left));
-          if L.Count <> '' then
-            TextRight(CountRight, L.Count);
-          if L.Amount <> '' then
-            TextRight(Right, L.Amount);
-          Inc(Y, LineH);
-        end;
+      PageH := Printer.PageHeight;
+      C := Printer.Canvas;
+      // a readable column, not stretched across the page
+      BaseSize := 11;
+      Margin := MM(15, DpiY);
+      Left := MM(20, DpiX);
+      Right := Min(Printer.PageWidth - MM(20, DpiX), Left + MM(150, DpiX));
+      DrawLines;
     finally
       Printer.EndDoc;
     end;
