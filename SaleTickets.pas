@@ -93,7 +93,7 @@ implementation
 
 {$R *.dfm}
 
-uses PawnDM, PawnGlobal, uPawnDialogs, ReportsDM, SearchClient, Inventory, SellItems;
+uses PawnDM, PawnGlobal, uPawnDialogs, ReportsDM, SearchClient, Inventory, SellItems, uPrinting;
 
 const
   TicketsSQL =
@@ -319,6 +319,7 @@ end;
 procedure TfrmSaleTickets.UpdateButtons;
 begin
   btnReprint.Enabled := CurrentIsCompleted;
+  btnReprint.ImageIndex := ReceiptButtonImage(pdSaleRcpt);
   btnVoid.Enabled := CurrentIsCompleted;
 end;
 

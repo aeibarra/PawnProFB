@@ -3,7 +3,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
   Top = 182
   BorderStyle = bsDialog
   Caption = 'Printer Settings'
-  ClientHeight = 868
+  ClientHeight = 817
   ClientWidth = 935
   Color = clBtnFace
   Font.Charset = ANSI_CHARSET
@@ -1951,7 +1951,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
   object GroupBox1: TGroupBox
     AlignWithMargins = True
     Left = 1
-    Top = 788
+    Top = 737
     Width = 927
     Height = 73
     TabOrder = 3
@@ -2290,7 +2290,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
     Left = 1
     Top = 336
     Width = 927
-    Height = 161
+    Height = 109
     Caption = 'Store settings (all PCs)'
     TabOrder = 1
     object lblReceiptPaper: TLabel
@@ -2315,15 +2315,15 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       Caption = 'Layaway:'
     end
     object lblPaperSale: TLabel
-      Left = 135
-      Top = 116
+      Left = 502
+      Top = 60
       Width = 32
       Height = 21
       Caption = 'Sale:'
     end
     object lblPaperEOD: TLabel
-      Left = 294
-      Top = 118
+      Left = 661
+      Top = 62
       Width = 78
       Height = 21
       Caption = 'End of Day:'
@@ -2363,8 +2363,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
         '80 mm')
     end
     object cbPaperSale: TComboBox
-      Left = 175
-      Top = 112
+      Left = 542
+      Top = 56
       Width = 100
       Height = 29
       Hint = 'Which version of this receipt the store prints'
@@ -2380,8 +2380,8 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
         '80 mm')
     end
     object cbPaperEOD: TComboBox
-      Left = 381
-      Top = 114
+      Left = 748
+      Top = 58
       Width = 100
       Height = 29
       Hint = 'Which version of this receipt the store prints'
@@ -2400,7 +2400,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
   object gbWhere: TGroupBox
     AlignWithMargins = True
     Left = 1
-    Top = 503
+    Top = 450
     Width = 927
     Height = 281
     Caption = 'What prints where on this PC'

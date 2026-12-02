@@ -285,6 +285,7 @@ end;
 procedure TfrmEndOfDay.FormCreate(Sender: TObject);
 begin
   edDate.Date := Date;
+  btnPrint.ImageIndex := ReceiptButtonImage(pdEndOfDay);
   btnRefreshClick(nil);
 end;
 

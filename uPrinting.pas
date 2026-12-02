@@ -125,6 +125,11 @@ function CanPrint(Doc: TPrintDoc): boolean;
   this PC has a receipt printer). Lets a button show which printer it uses. }
 function PrintsThermal(Doc: TPrintDoc): boolean;
 
+{ The receipt buttons show where they print: the Letter printer icon, or the
+  ticket printer icon when that receipt prints 80 mm on this PC (an image of
+  DM.vilMain24). }
+function ReceiptButtonImage(Doc: TPrintDoc): integer;
+
 { Where Doc prints on this PC. False, after telling the user what to set up,
   when no printer is set or the one set is not installed here: nothing must
   silently go to whatever printer Windows or ReportBuilder falls back to. }
@@ -393,6 +398,17 @@ begin
   Result := ResolvePrintTarget(AppPrinterSettings, AppStorePrintOptions, Doc, T) and T.Thermal;
 end;
 
+function ReceiptButtonImage(Doc: TPrintDoc): integer;
+const
+  ImgLetterPrinter = 3;    // DM.vilMain24
+  ImgTicketPrinter = 65;   // DM.vilMain24: ReceiptPrinter
+begin
+  if PrintsThermal(Doc) then
+    Result := ImgTicketPrinter
+  else
+    Result := ImgLetterPrinter;
+end;
+
 function CanPrint(Doc: TPrintDoc): boolean;
 var
   T: TPrintTarget;
@@ -564,9 +580,34 @@ var
     Result := TrimRight(Result) + '...';
   end;
 
+  // The first line of S; the rest, for the next lines, goes in Rest.
+  function SplitFirst(S: string; MaxWidth: integer; var Rest: string): string;
+  var
+    I, Cut: integer;
+  begin
+    Result := S;
+    Rest := '';
+    if C.TextWidth(S) <= MaxWidth then
+      exit;
+    Cut := 0;
+    for I := 2 to Length(S) do
+      if (S[I] = ' ') and (Trim(Copy(S, 1, I)) <> '') then
+        begin
+          if C.TextWidth(Copy(S, 1, I - 1)) > MaxWidth then
+            break;
+          Cut := I;
+        end;
+    if Cut > 0 then
+      begin
+        Result := TrimRight(Copy(S, 1, Cut - 1));
+        Rest := Trim(Copy(S, Cut, MaxInt));
+      end;
+  end;
+
   procedure DrawLines;
   var
-    I: integer;
+    I, Indent, TextW: integer;
+    S, Rest: string;
   begin
     C.Font.Name := 'Segoe UI';
     CountRight := Right - (Right - Left) * 30 div 100;
@@ -612,17 +653,29 @@ var
             Inc(Y, LineH div 6);
           end;
         if L.Style in [plCenter, plCenterBold] then
-          TextCenter(Fit(L.Text, Right - Left))
+          begin
+            TextCenter(Fit(L.Text, Right - Left));
+            TextW := Right - Left;
+          end
         else if (L.Count <> '') and (L.Amount = '') then
           // a count with no amount (pawn items, Qty): count at the right edge,
           // so the description gets the room
-          C.TextOut(Left, Y, Fit(L.Text, Right - Left - MM(12, DpiX)))
+          TextW := Right - Left - MM(12, DpiX)
         else if L.Count <> '' then
-          C.TextOut(Left, Y, Fit(L.Text, CountRight - Left - MM(12, DpiX)))
+          TextW := CountRight - Left - MM(12, DpiX)
         else if L.Amount <> '' then
-          C.TextOut(Left, Y, Fit(L.Text, Right - Left - MM(22, DpiX)))
+          TextW := Right - Left - MM(22, DpiX)
         else
-          C.TextOut(Left, Y, Fit(L.Text, Right - Left));
+          TextW := Right - Left;
+
+        Rest := '';
+        if not (L.Style in [plCenter, plCenterBold]) then
+          begin
+            S := L.Text;
+            if L.Style in [plNormal, plNote] then
+              S := SplitFirst(L.Text, TextW, Rest);   // long texts wrap
+            C.TextOut(Left, Y, Fit(S, TextW));
+          end;
         if (L.Count <> '') and (L.Amount = '') then
           TextRight(Right, L.Count)
         else if L.Count <> '' then
@@ -630,6 +683,18 @@ var
         if L.Amount <> '' then
           TextRight(Right, L.Amount);
         Inc(Y, LineH);
+
+        // the rest of a long text; items are a little indented
+        Indent := 0;
+        if L.Style = plNormal then
+          Indent := MM(4, DpiX);
+        while Rest <> '' do
+          begin
+            NeedRoom(LineH);
+            S := SplitFirst(Rest, TextW - Indent, Rest);
+            C.TextOut(Left + Indent, Y, Fit(S, TextW - Indent));
+            Inc(Y, LineH);
+          end;
       end;
   end;
 

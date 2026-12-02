@@ -1,8 +1,7 @@
 ﻿unit SellItems;
 
 { "Sell Items" screen -- moves For Sale items to Sold until the POS exists.
-  Cash sale, no customer. Print reprints the ticket's receipt; its Letter
-  and 80 mm layouts are still to be designed (Docs/ThermalReceipts_Plan.md).
+  Cash sale, no customer. Print reprints the ticket's receipt (Letter or 80 mm).
 
   Left: every item currently For Sale (INV_ITEM_STATUS 'S', not sold), from
   purchases, defaulted pawns and supplier stock, narrowed by barcode /
@@ -150,7 +149,7 @@ implementation
 
 {$R *.dfm}
 
-uses PawnDM, PawnGlobal, uPawnDialogs, SearchClient, Inventory, ReportsDM, SaleTickets;
+uses PawnDM, PawnGlobal, uPawnDialogs, SearchClient, Inventory, ReportsDM, SaleTickets, uPrinting;
 
 const
   ForSaleSQL =
@@ -757,6 +756,7 @@ begin
   btnRemoveFromSale.Enabled := CanRemove;
   btnBackToStock.Enabled := CanRemove;
   btnPrintSalesReceipt.Enabled := FTicket.Completed;
+  btnPrintSalesReceipt.ImageIndex := ReceiptButtonImage(pdSaleRcpt);
 
   // VCL still shows hints on a disabled button, so say why it is greyed out.
   if FTicket.Completed then
@@ -782,8 +782,7 @@ begin
 end;
 
 { Prints the completed ticket's receipt again (out of paper, paper jam), in
-  the version the store chose (Letter or 80 mm, Printer Settings). Both
-  versions are still stubs that say so (TDMReports.PrintSaleReceipt). }
+  the version the store chose (Letter or 80 mm, Printer Settings). }
 procedure TfrmSellItems.btnPrintSalesReceiptClick(Sender: TObject);
 begin
   if FTicket.Completed then
