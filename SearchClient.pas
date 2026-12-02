@@ -987,6 +987,7 @@ type
     function CurrentTranType: string;
     function TabTranType: string;
     procedure UpdatePayReceiptButton;
+    procedure UpdateTranTabButtons;
     procedure PrintLayawayReceipt;
     procedure SetSelectedPurchaseItemStatus(PurchaseItemAction: integer);
     function ItemDefaultedDate: variant;
@@ -1176,8 +1177,7 @@ begin
   ReloadPrinterSettings;
 
   // A print button shows when this PC has a printer for that document.
-  UpdatePayReceiptButton;
-  btnPrintEnvLabel.Visible := CanPrint(pdEnvelopeLabel);
+  UpdateTranTabButtons;
   btnLayawayRcpt.Visible := CanPrint(pdLayawayRcpt);
   btnLayawayRcpt.ImageIndex := ReceiptButtonImage(pdLayawayRcpt);
 
@@ -1676,6 +1676,35 @@ begin
   btnPrintPayReceipt.Visible := PaymentReceiptDoc(TabTranType, Doc) and CanPrint(Doc);
   if btnPrintPayReceipt.Visible then
     btnPrintPayReceipt.ImageIndex := ReceiptButtonImage(Doc);
+end;
+
+{ The Payments and Items buttons below are shared by the three transaction
+  tabs; each tab shows only what applies to it:
+    Payments  Add / Edit / Delete -- Pawn and Layaway. A purchase is paid in
+              full when it is made (the payment screen is the pawn one,
+              interest + principal), so Purchase only lists old rows.
+    Items     Calc Item Cost from Weight -- Pawn and Purchase: it spreads the
+              transaction amount over the items as their cost, and on a
+              layaway that amount is the sale price.
+              Print Envelope Item Label -- Pawn only: pawned items are kept
+              in envelopes; and only when this PC has a label printer.
+              Add / Edit / Delete / Item Pictures -- every tab. }
+procedure TfrmClients.UpdateTranTabButtons;
+var
+  TranType: string;
+  CanPay: boolean;
+begin
+  TranType := TabTranType;
+  CanPay := TranType <> TranPurchase;
+  btnPayAdd.Visible := CanPay;
+  btnPayEdit.Visible := CanPay;
+  btnPayDelete.Visible := CanPay;
+  ActionAddPay.Enabled := CanPay;     // Ctrl+F9 / Ctrl+F10 call the same handlers
+  ActionEditPay.Enabled := CanPay;
+  UpdatePayReceiptButton;
+
+  bntCalcUnitcost.Visible := (TranType = TranPawn) or (TranType = TranPurchase);
+  btnPrintEnvLabel.Visible := (TranType = TranPawn) and CanPrint(pdEnvelopeLabel);
 end;
 
 
@@ -2671,7 +2700,7 @@ begin
   PawnTabActive := pgTransactions.ActivePageIndex = 0;  //Pawn
   pnPawnPayBalance.Visible := PawnTabActive;
   pnPawnItemBalance.Visible := PawnTabActive;
-  UpdatePayReceiptButton;
+  UpdateTranTabButtons;
 
   UpdatePawnStatusActions;
 
