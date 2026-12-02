@@ -44,12 +44,10 @@ type
     lblReceiptPaper: TLabel;
     lblPaperPayment: TLabel;
     lblPaperLayaway: TLabel;
-    lblPaperPurchase: TLabel;
     lblPaperSale: TLabel;
     lblPaperEOD: TLabel;
     cbPaperPayment: TComboBox;
     cbPaperLayaway: TComboBox;
-    cbPaperPurchase: TComboBox;
     cbPaperSale: TComboBox;
     cbPaperEOD: TComboBox;
     gbWhere: TGroupBox;
@@ -215,7 +213,6 @@ begin
   case Doc of
     pdPawnPaymentRcpt: Result := cbPaperPayment;
     pdLayawayRcpt:     Result := cbPaperLayaway;
-    pdPurchasePayoutRcpt: Result := cbPaperPurchase;
     pdEndOfDay:        Result := cbPaperEOD;
   else
     Result := cbPaperSale;

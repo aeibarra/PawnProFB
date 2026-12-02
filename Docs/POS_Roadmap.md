@@ -21,8 +21,8 @@ Saved 2026-11-27. This is the order agreed for finishing the point-of-sale side 
 |---|---|---|---|
 | 1 | **Sale ticket history**: list past tickets by date or ticket number, see their lines, reprint, void | No | Built 2026-11-27 ([SaleTickets.pas](../SaleTickets.pas)); to test in the app |
 | 2 | **Payment type on a sale**: Cash / card / check, saved in `SALES.PAY_TYPE_NO` (today always 1 = Cash). End of Day then splits correctly | No | Built 2026-11-28: **Sell Items only** (Paid by list; one type per sale, no reference). Drawer and Quick Sale still save Cash |
-| 3 | **Letter sale receipt**, and the Letter purchase payout receipt (both stubs today) | No | Sale receipt built 2026-11-28 (`PrintLines`, Letter + 80 mm from one set of lines; Print button only, no auto-print). Purchase payout still a stub, waits for a store to ask |
-| 4 | **80 mm layouts**: pawn payment, layaway, sale, purchase payout; End of Day checked on a real roll; auto-cut and cash drawer in the Epson driver | **Yes** | Built 2026-11-28; **tested on the TM-T20IV 2026-12-01** (pawn payment, layaway, sale, End of Day). Purchase payout waits for a store |
+| 3 | **Letter sale receipt** | No | Sale receipt built 2026-11-28 (`PrintLines`, Letter + 80 mm from one set of lines; Print button only, no auto-print). Purchase payout receipt dropped 2026-12-02: the police report is enough |
+| 4 | **80 mm layouts**: pawn payment, layaway, sale; End of Day checked on a real roll; auto-cut and cash drawer in the Epson driver | **Yes** | Built 2026-11-28; **tested on the TM-T20IV 2026-12-01** (pawn payment, layaway, sale, End of Day). |
 
 ## Tested on the TM-T20IV (2026-12-01)
 
@@ -31,11 +31,10 @@ Saved 2026-11-27. This is the order agreed for finishing the point-of-sale side 
 - [x] Sale receipt, and the REPRINT from Sale Tickets
 - [x] End of Day
 
-The Epson driver shifted rows of the receipt sideways, so 80 mm receipts now go to the printer as raw ESC/POS (an image of the receipt, then the cut). See "How 80 mm receipts print" in [ThermalReceipts_Plan.md](ThermalReceipts_Plan.md). Spacing and fonts are set in one place, `PrintLines`, in `uPrinting.pas`.
+80 mm receipts now print with ReportBuilder (`uReceiptReport.pas`), for Epson and Star. All four were retested on the Epson TM-T20IV on 2026-12-02; Star is untested. See "How 80 mm receipts print" in [ThermalReceipts_Plan.md](ThermalReceipts_Plan.md).
 
 ## Later, or if the stores ask
 
-- **Cash drawer kick** (`ESC p` in the raw receipt data), when a store has a drawer on the receipt printer.
 - **Auto-print on Complete Sale**, with a store-wide on/off switch per receipt (`RCPT_AUTO_*`).
 - **Payment method on pawn and layaway payments** (`PAYMENTS.PAY_METHOD`; no screen sets it, so End of Day assumes cash).
 - **Customer on a sale** (`SALES.CUST_NO`; the column exists but is unused).

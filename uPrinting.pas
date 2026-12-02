@@ -40,10 +40,10 @@
 interface
 
 uses
-  System.SysUtils, Vcl.Controls;
+  System.SysUtils, Vcl.Controls, uReceiptReport;
 
 type
-  TPrintDoc = (pdPoliceForm, pdPawnPaymentRcpt, pdLayawayRcpt, pdPurchasePayoutRcpt,
+  TPrintDoc = (pdPoliceForm, pdPawnPaymentRcpt, pdLayawayRcpt,
                pdSaleRcpt, pdEndOfDay, pdEnvelopeLabel, pdPriceTag);
   // Receipt-like documents: a Letter and an 80 mm version, the store picks one.
   TReceiptDoc = pdPawnPaymentRcpt..pdEndOfDay;
@@ -71,30 +71,19 @@ type
     Why: string;            // when not resolved: what is missing, for the user
   end;
 
-  // One line of a simple listing printed by PrintLines (End of Day).
-  // plCenter / plCenterBold: a centered line (receipt header).
-  TPrintLineStyle = (plNormal, plHeading, plTotal, plNote, plCenter, plCenterBold);
-  TPrintLine = record
-    Style: TPrintLineStyle;
-    Text: string;
-    Count: string;     // '' = none
-    Amount: string;    // '' = none
-  end;
-
 const
   // Which receipt versions have a real layout; the others are stubs in
   // TDMReports that print nothing and say so. Shown in Printer Settings.
   // Flip an entry when its layout is designed.
   ReceiptVersionDesigned: array[TReceiptDoc, TReceiptPaper] of boolean =
-    ((True,  True),     // pawn payment: Letter, 80 mm (80 mm: PrintLines, to check on the TM-T20IV)
-     (True,  True),     // layaway (80 mm: PrintLines, to check on the TM-T20IV)
-     (False, False),    // purchase payout
-     (True,  True),     // sale (PrintLines; 80 mm still to check on the TM-T20IV)
+    ((True,  True),     // pawn payment: Letter, 80 mm (80 mm: PrintLines)
+     (True,  True),     // layaway (80 mm: PrintLines)
+     (True,  True),     // sale (PrintLines)
      (True,  True));    // end of day (PrintLines, no ReportBuilder layout)
 
   // The documents listed in Printer Settings' "What prints where".
-  PrintDocsListed: array[0..7] of TPrintDoc =
-    (pdPoliceForm, pdPawnPaymentRcpt, pdLayawayRcpt, pdPurchasePayoutRcpt, pdSaleRcpt,
+  PrintDocsListed: array[0..6] of TPrintDoc =
+    (pdPoliceForm, pdPawnPaymentRcpt, pdLayawayRcpt, pdSaleRcpt,
      pdEndOfDay, pdEnvelopeLabel, pdPriceTag);
 
   // The price tag printer can be set up already; printing the tags (the
@@ -111,8 +100,8 @@ function PrintDocName(Doc: TPrintDoc): string;
 function IsReceiptDoc(Doc: TPrintDoc): boolean;
 
 { The receipt the Clients screen's Payments tab prints for a payment of this
-  transaction type (TranPawn / TranPurchase / TranLayaway). False for any
-  other type. The one place that maps a transaction to its payment receipt. }
+  transaction type (TranPawn / TranLayaway). False for any other type; a
+  purchase has no receipt, its paper is the police report. The one place that maps a transaction to its payment receipt. }
 function PaymentReceiptDoc(const TranType: string; out Doc: TPrintDoc): boolean;
 function IsDotMatrixPoliceForm(PoliceFormType: integer): boolean;
 function PrinterInstalled(const PrinterName: string): boolean;
@@ -146,16 +135,16 @@ function GetPrintTarget(Doc: TPrintDoc; out T: TPrintTarget; Parent: TWinControl
 procedure PrintTestPage(const PrinterName, UsedFor: string; Parent: TWinControl = nil);
 
 { Prints a simple listing (title lines, then label / count / amount lines) to
-  T straight through the Windows driver, without a ReportBuilder layout:
-  narrow on an 80 mm roll (T.Thermal), with margins on Letter, on T.Bin's
-  tray. Used by the End of Day report. }
+  T: on an 80 mm roll (T.Thermal) with the
+  shared ReportBuilder receipt (uReceiptReport), on Letter with margins, on
+  T.Bin's tray. }
 procedure PrintLines(const T: TPrintTarget; const DocTitle: string;
   const Header: array of string; const Lines: array of TPrintLine);
 
 implementation
 
 uses
-  Winapi.Windows, Winapi.WinSpool, System.Types, System.Classes, System.IniFiles, System.Math, Vcl.Printers, Vcl.Graphics,
+  Winapi.Windows, Winapi.WinSpool, System.IniFiles, System.Math, Vcl.Printers, Vcl.Graphics,
   PawnGlobal, PawnDM, uPawnDialogs;
 
 const
@@ -172,7 +161,7 @@ const
 
   // APP_STATE, text values (one type per key).
   PaperStateKey: array[TReceiptDoc] of string =
-    ('RCPT_PAPER_PAYMENT', 'RCPT_PAPER_LAYAWAY', 'RCPT_PAPER_PURCHASE', 'RCPT_PAPER_SALE',
+    ('RCPT_PAPER_PAYMENT', 'RCPT_PAPER_LAYAWAY', 'RCPT_PAPER_SALE',
      'RCPT_PAPER_EOD');
   PaperStateValue: array[TReceiptPaper] of string = ('LETTER', '80MM');
 
@@ -182,7 +171,6 @@ begin
     pdPoliceForm:      Result := 'Police form';
     pdPawnPaymentRcpt: Result := 'Pawn payment receipt';
     pdLayawayRcpt:     Result := 'Layaway receipt';
-    pdPurchasePayoutRcpt: Result := 'Purchase payout receipt';
     pdSaleRcpt:        Result := 'Sale receipt';
     pdEndOfDay:        Result := 'End of Day report';
     pdEnvelopeLabel:   Result := 'Envelope label';
@@ -202,8 +190,6 @@ begin
   Result := True;
   if TranType = TranPawn then
     Doc := pdPawnPaymentRcpt
-  else if TranType = TranPurchase then
-    Doc := pdPurchasePayoutRcpt
   else if TranType = TranLayaway then
     Doc := pdLayawayRcpt
   else
@@ -528,121 +514,21 @@ begin
   end;
 end;
 
-{ Sends Bmp rows 0..Height-1 to an ESC/POS receipt printer as raw raster data
-  (GS v 0), then feeds and cuts. The Windows driver is bypassed: the TM-T20IV
-  driver shifted some rows sideways - text and even a driver-printed image -
-  by a different amount on each print, while raw raster prints every dot where
-  it was drawn. }
-function SendEscPosRaster(const PrinterName, DocTitle: string; Bmp: TBitmap;
-  Height, WidthDots: integer): boolean;
-const
-  BandRows = 256;
-var
-  Data: TBytesStream;
-  WBytes, X, Y, Y0, H, Bit, Dot: integer;
-  Row: PByte;
-  B: Byte;
-  hPrn: THandle;
-  DI: TDocInfo1;
-  Written: DWORD;
-
-  procedure Put(const A: array of Byte);
-  begin
-    Data.WriteBuffer(A[0], Length(A));
-  end;
-
-begin
-  Result := False;
-  WBytes := WidthDots div 8;
-  Data := TBytesStream.Create;
-  try
-    Put([$1B, $40]);                                    // ESC @: initialize
-    Y0 := 0;
-    while Y0 < Height do
-      begin
-        H := Min(BandRows, Height - Y0);
-        Put([$1D, $76, $30, 0, WBytes and $FF, WBytes shr 8, H and $FF, H shr 8]);  // GS v 0
-        for Y := Y0 to Y0 + H - 1 do
-          begin
-            Row := Bmp.ScanLine[Y];                     // pf24bit: B,G,R per dot
-            for X := 0 to WBytes - 1 do
-              begin
-                B := 0;
-                for Bit := 0 to 7 do
-                  begin
-                    Dot := X * 8 + Bit;
-                    if (Dot < Bmp.Width) and
-                       (Row[Dot * 3] + Row[Dot * 3 + 1] + Row[Dot * 3 + 2] < 384) then
-                      B := B or ($80 shr Bit);
-                  end;
-                Data.WriteBuffer(B, 1);
-              end;
-          end;
-        Inc(Y0, H);
-      end;
-    Put([$1B, $64, 4]);                                 // ESC d 4: feed past the cutter
-    Put([$1D, $56, 66, 0]);                             // GS V 66 0: cut
-
-    if not OpenPrinter(PChar(PrinterName), hPrn, nil) then
-      exit;
-    try
-      DI.pDocName := PChar('PawnPro ' + DocTitle);
-      DI.pOutputFile := nil;
-      DI.pDatatype := 'RAW';
-      if StartDocPrinter(hPrn, 1, @DI) = 0 then
-        exit;
-      try
-        StartPagePrinter(hPrn);
-        Result := WritePrinter(hPrn, Data.Memory, Data.Size, Written) and (Written = DWORD(Data.Size));
-        EndPagePrinter(hPrn);
-      finally
-        EndDocPrinter(hPrn);
-      end;
-    finally
-      ClosePrinter(hPrn);
-    end;
-  finally
-    Data.Free;
-  end;
-end;
-
 procedure PrintLines(const T: TPrintTarget; const DocTitle: string;
   const Header: array of string; const Lines: array of TPrintLine);
 var
-  OldIdx, DpiX, DpiY, Margin, Left, Right, CountRight, Y, LineH, BaseSize, PageH, WidthDots: integer;
+  OldIdx, DpiX, DpiY, Margin, Left, Right, CountRight, Y, LineH, BaseSize, PageH: integer;
   L: TPrintLine;
-  Bmp: TBitmap;     // 80 mm: the whole receipt is drawn here, then sent raw
-  C: TCanvas;       // where the lines are drawn: Bmp.Canvas or Printer.Canvas
-  IC: HDC;
+  C: TCanvas;
 
   function MM(const Millimeters: Double; Dpi: integer): integer;
   begin
     Result := Round(Millimeters / 25.4 * Dpi);
   end;
 
-  procedure ClearRows(FromRow: integer);
-  begin
-    C.Brush.Style := bsSolid;
-    C.Brush.Color := clWhite;
-    C.FillRect(Rect(0, FromRow, Bmp.Width, Bmp.Height));
-    C.Brush.Style := bsClear;
-  end;
-
   procedure NeedRoom(Height: integer);
-  var
-    OldH: integer;
   begin
-    if Assigned(Bmp) then
-      begin
-        // a roll has no pages: just make the picture longer
-        if Y + Height + Margin > Bmp.Height then
-          begin
-            OldH := Bmp.Height;
-            Bmp.Height := OldH + MM(150, DpiY);
-            ClearRows(OldH);
-          end;
-      end
-    else if Y + Height > PageH - Margin then
+    if Y + Height > PageH - Margin then
       begin
         Printer.NewPage;
         Y := Margin;
@@ -651,16 +537,10 @@ var
 
   procedure SetFont(Size: integer; Style: TFontStyles);
   begin
-    // Height in printer dots, so the size never depends on the canvas'
-    // PixelsPerInch (the bitmap's is the screen's).
+    // Height in printer dots, so the size never depends on PixelsPerInch.
     C.Font.Height := -MulDiv(Size, DpiY, 72);
     C.Font.Style := Style;
-    // Segoe UI's text height already has some space in it: none added on the
-    // 80 mm roll (keeps the receipt short), a little on Letter.
-    if Assigned(Bmp) then
-      LineH := C.TextHeight('Xg')
-    else
-      LineH := Round(C.TextHeight('Xg') * 1.25);
+    LineH := Round(C.TextHeight('Xg') * 1.25);
   end;
 
   procedure TextCenter(const S: string);
@@ -688,12 +568,7 @@ var
   var
     I: integer;
   begin
-    // 80 mm: Arial, whose regular strokes are heavier than Segoe UI's and
-    // print darker on thermal paper (as the Cashdirect 3" receipt did).
-    if Assigned(Bmp) then
-      C.Font.Name := 'Arial'
-    else
-      C.Font.Name := 'Segoe UI';
+    C.Font.Name := 'Segoe UI';
     CountRight := Right - (Right - Left) * 30 div 100;
     Y := Margin;
 
@@ -704,8 +579,7 @@ var
         TextCenter(Fit(Header[I], Right - Left));
         Inc(Y, LineH);
       end;
-    if not Assigned(Bmp) then
-      Inc(Y, LineH div 2);   // 80 mm: the address follows the store name directly
+    Inc(Y, LineH div 2);
 
     for I := Low(Lines) to High(Lines) do
       begin
@@ -762,47 +636,17 @@ var
 begin
   if T.Thermal then
     begin
-      // 80 mm roll: draw at the printer's own resolution, then send raw ESC/POS.
-      DpiX := 203;
-      DpiY := 203;
-      WidthDots := 576;                                // 72 mm at 203 dpi
-      IC := CreateIC('WINSPOOL', PChar(T.PrinterName), nil, nil);
-      if IC <> 0 then
-        try
-          if GetDeviceCaps(IC, LOGPIXELSX) > 0 then
-            begin
-              DpiX := GetDeviceCaps(IC, LOGPIXELSX);
-              DpiY := GetDeviceCaps(IC, LOGPIXELSY);
-              WidthDots := (GetDeviceCaps(IC, HORZRES) div 8) * 8;   // whole bytes
-            end;
-        finally
-          DeleteDC(IC);
-        end;
-      BaseSize := 9;
-      Margin := MM(2, DpiY);
-      Left := MM(1, DpiX);
-      Right := WidthDots - MM(1, DpiX);
-      Bmp := TBitmap.Create;
       try
-        Bmp.PixelFormat := pf24bit;
-        Bmp.SetSize(WidthDots, MM(150, DpiY));
-        C := Bmp.Canvas;
-        C.Font.Quality := fqNonAntialiased;            // pure black: no grey edges
-        C.Font.Color := clBlack;
-        C.Pen.Color := clBlack;
-        ClearRows(0);
-        DrawLines;
-        if not SendEscPosRaster(T.PrinterName, DocTitle, Bmp, Min(Y + Margin, Bmp.Height), WidthDots) then
-          PawnWarn(Format('Could not send the receipt to "%s" (Windows error %d). Nothing was printed.',
-                          [T.PrinterName, GetLastError]), 'Print ' + DocTitle, nil);
-      finally
-        Bmp.Free;
+        PrintReceiptReport(T.PrinterName, DocTitle, Header, Lines);
+      except
+        on E: Exception do
+          PawnWarn('The receipt was not printed.' + sLineBreak + sLineBreak + E.Message,
+                   'Print ' + DocTitle, nil);
       end;
       exit;
     end;
 
-  // Letter: through the Windows driver.
-  Bmp := nil;
+  // Letter: drawn on the printer's canvas.
   OldIdx := Printer.PrinterIndex;
   if not SelectPrinter(T.PrinterName, T.Bin) then
     begin

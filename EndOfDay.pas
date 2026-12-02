@@ -24,7 +24,7 @@ uses
   System.UITypes, Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
   Vcl.Buttons, Vcl.ExtCtrls, Vcl.ComCtrls, Vcl.Mask, Data.DB,
   FireDAC.Stan.Intf, FireDAC.Stan.Option, FireDAC.Stan.Param, FireDAC.DApt,
-  FireDAC.Comp.Client, RzEdit, RzButton, uPrinting;
+  FireDAC.Comp.Client, RzEdit, RzButton, uPrinting, uReceiptReport;
 
 type
   TfrmEndOfDay = class(TForm)

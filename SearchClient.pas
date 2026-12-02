@@ -1667,12 +1667,12 @@ begin
   end;
 end;
 
-{ Print Payment Receipt is the same button for the three transaction types;
-  it shows when this PC can print that type's payment receipt. }
+{ Print Payment Receipt is the same button for pawns and layaways; it shows when this PC can print that type's payment receipt. }
 procedure TfrmClients.UpdatePayReceiptButton;
 var
   Doc: TPrintDoc;
 begin
+  // Hidden for purchases: they have no receipt (PaymentReceiptDoc).
   btnPrintPayReceipt.Visible := PaymentReceiptDoc(TabTranType, Doc) and CanPrint(Doc);
   if btnPrintPayReceipt.Visible then
     btnPrintPayReceipt.ImageIndex := ReceiptButtonImage(Doc);
@@ -1680,9 +1680,9 @@ end;
 
 { The Payments and Items buttons below are shared by the three transaction
   tabs; each tab shows only what applies to it:
-    Payments  Add / Edit / Delete -- Pawn and Layaway. A purchase is paid in
-              full when it is made (the payment screen is the pawn one,
-              interest + principal), so Purchase only lists old rows.
+    Payments  Add / Edit / Delete -- every tab.
+              Print Payment Receipt -- Pawn and Layaway; a purchase's paper is
+              the police report.
     Items     Calc Item Cost from Weight -- Pawn and Purchase: it spreads the
               transaction amount over the items as their cost, and on a
               layaway that amount is the sale price.
@@ -1692,15 +1692,8 @@ end;
 procedure TfrmClients.UpdateTranTabButtons;
 var
   TranType: string;
-  CanPay: boolean;
 begin
   TranType := TabTranType;
-  CanPay := TranType <> TranPurchase;
-  btnPayAdd.Visible := CanPay;
-  btnPayEdit.Visible := CanPay;
-  btnPayDelete.Visible := CanPay;
-  ActionAddPay.Enabled := CanPay;     // Ctrl+F9 / Ctrl+F10 call the same handlers
-  ActionEditPay.Enabled := CanPay;
   UpdatePayReceiptButton;
 
   bntCalcUnitcost.Visible := (TranType = TranPawn) or (TranType = TranPurchase);
@@ -1711,7 +1704,6 @@ end;
 { The selected payment's receipt, by transaction type (uPrinting decides the
   printer and the Letter / 80 mm version):
     Pawn     -- the payment receipt
-    Purchase -- the payout slip
     Layaway  -- the layaway receipt (items, every payment, balance), the same
                 as the Layaway tab's Print Receipt }
 procedure TfrmClients.btnPrintPayReceiptClick(Sender: TObject);
@@ -1727,8 +1719,6 @@ begin
   TranType := TabTranType;
   if TranType = TranPawn then
     DMReports.PrintPaymentReceipt(DM.qryPaymentsPAYMENT_NO.AsInteger)
-  else if TranType = TranPurchase then
-    DMReports.PrintPurchasePayoutReceipt(DM.qryPaymentsPAYMENT_NO.AsInteger)
   else if TranType = TranLayaway then
     PrintLayawayReceipt;
 end;

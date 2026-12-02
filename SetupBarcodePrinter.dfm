@@ -2308,18 +2308,11 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       Caption = 'Pawn Payment:'
     end
     object lblPaperLayaway: TLabel
-      Left = 510
+      Left = 309
       Top = 62
       Width = 63
       Height = 21
       Caption = 'Layaway:'
-    end
-    object lblPaperPurchase: TLabel
-      Left = 306
-      Top = 62
-      Width = 66
-      Height = 21
-      Caption = 'Purchase:'
     end
     object lblPaperSale: TLabel
       Left = 135
@@ -2353,23 +2346,6 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
         '80 mm')
     end
     object cbPaperLayaway: TComboBox
-      Left = 579
-      Top = 58
-      Width = 100
-      Height = 29
-      Hint = 'Which version of this receipt the store prints'
-      Style = csDropDownList
-      ItemIndex = 0
-      ParentShowHint = False
-      ShowHint = True
-      TabOrder = 1
-      Text = 'Letter'
-      OnChange = SettingChange
-      Items.Strings = (
-        'Letter'
-        '80 mm')
-    end
-    object cbPaperPurchase: TComboBox
       Left = 381
       Top = 58
       Width = 100
@@ -2379,7 +2355,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       ItemIndex = 0
       ParentShowHint = False
       ShowHint = True
-      TabOrder = 2
+      TabOrder = 1
       Text = 'Letter'
       OnChange = SettingChange
       Items.Strings = (
@@ -2396,7 +2372,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       ItemIndex = 0
       ParentShowHint = False
       ShowHint = True
-      TabOrder = 3
+      TabOrder = 2
       Text = 'Letter'
       OnChange = SettingChange
       Items.Strings = (
@@ -2413,7 +2389,7 @@ object frmSetupBarcodePrinter: TfrmSetupBarcodePrinter
       ItemIndex = 0
       ParentShowHint = False
       ShowHint = True
-      TabOrder = 4
+      TabOrder = 3
       Text = 'Letter'
       OnChange = SettingChange
       Items.Strings = (

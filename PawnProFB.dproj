@@ -355,6 +355,7 @@ $(PreBuildEvent)]]></PreBuildEvent>
             <DesignClass>TDataModule</DesignClass>
         </DCCReference>
         <DCCReference Include="uPrinting.pas"/>
+        <DCCReference Include="uReceiptReport.pas"/>
         <DCCReference Include="uPawnIniDefaults.pas"/>
         <DCCReference Include="PaymentLayaway.pas">
             <Form>frmPaymentLayaway</Form>

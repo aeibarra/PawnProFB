@@ -8,7 +8,8 @@ uses
   ppParameter, ppPrnabl, ppCtrls, ppVar, ppStrtch, ppMemo, ppSubRpt,
   FireDAC.Comp.Client, FireDAC.Stan.Param, FireDAC.Stan.Intf,
   FireDAC.Stan.Option, FireDAC.Stan.Error, FireDAC.DatS, FireDAC.Phys.Intf,
-  FireDAC.DApt.Intf, FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, uPrinting;
+  FireDAC.DApt.Intf, FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, uPrinting,
+  uReceiptReport;
 
 type
   TDMReports = class(TDataModule)
@@ -242,11 +243,8 @@ type
     { The receipt versions not designed yet (uPrinting.ReceiptVersionDesigned):
       each prints nothing and says so. When a layout is designed, its stub's
       body becomes the real print, to T.PrinterName (80 mm: no tray). }
-    procedure ReceiptNotDesigned(const Version: string; const T: TPrintTarget);
     procedure PrintPaymentReceipt80mm(PaymentNo: integer; const T: TPrintTarget);
     procedure PrintLayawayReceipt80mm(TransactionNo: integer; const T: TPrintTarget);
-    procedure PrintPurchasePayoutLetter(PaymentNo: integer; const T: TPrintTarget);
-    procedure PrintPurchasePayout80mm(PaymentNo: integer; const T: TPrintTarget);
     procedure PrintSaleReceiptLetter(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
     procedure PrintSaleReceipt80mm(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
     procedure PrintSaleReceiptLines(TicketNo: integer; const T: TPrintTarget; Reprint: boolean);
@@ -260,7 +258,6 @@ type
       REPRINT and the print date, so it can't pass for the original. }
     procedure PrintSaleReceipt(TicketNo: integer; Reprint: boolean = False);
     { The payout slip for a payment on a purchase (money paid to the seller). }
-    procedure PrintPurchasePayoutReceipt(PaymentNo: integer);
     { One label; the caller resolves the envelope label printer once for all. }
     procedure PrintItemEnvelopeLable(InvItemNo: integer; ItemPos, TotalItems: integer;
       const LabelPrinter: string);
@@ -273,7 +270,7 @@ implementation
 
 {%CLASSGROUP 'Vcl.Controls.TControl'}
 
-uses System.Math, PawnDM, PawnGlobal, uPawnDialogs;
+uses System.Math, System.RegularExpressions, PawnDM, PawnGlobal, uPawnDialogs;
 
 {$R *.dfm}
 
@@ -507,29 +504,6 @@ begin
     PrintSaleReceiptLetter(TicketNo, T, Reprint);
 end;
 
-{ The payout slip of a purchase: customer, purchase ticket, items, amount
-  paid out, signature line. Both versions are still to be designed. }
-procedure TDMReports.PrintPurchasePayoutReceipt(PaymentNo: integer);
-var
-  T: TPrintTarget;
-begin
-  if not GetPrintTarget(pdPurchasePayoutRcpt, T) then
-    exit;
-  if T.Thermal then
-    PrintPurchasePayout80mm(PaymentNo, T)
-  else
-    PrintPurchasePayoutLetter(PaymentNo, T);
-end;
-
-{ ---- receipt versions not designed yet ------------------------------------ }
-
-procedure TDMReports.ReceiptNotDesigned(const Version: string; const T: TPrintTarget);
-begin
-  PawnInfo(Format('The %s is not designed yet, so nothing was printed.'#13#10#13#10 +
-                  'When it is, it will print on "%s".', [Version, T.PrinterName]),
-           'Print');
-end;
-
 { ---- 80 mm receipts (PrintLines) ----------------------------------------- }
 
 procedure AddLine(var Lines: TArray<TPrintLine>; Style: TPrintLineStyle; const Text: string;
@@ -542,6 +516,13 @@ begin
   L.Count := Count;
   L.Amount := Amount;
   Lines := Lines + [L];
+end;
+
+{ Desc already says this karat: 14K, 14 K, 14KT or 14 KT. }
+function ShowsKarat(const Desc: string; KT: Double): boolean;
+begin
+  Result := TRegEx.IsMatch(Desc,
+    '(?<![\d.])' + TRegEx.Escape(FormatFloat('0.##', KT)) + '\s*KT?\b', [roIgnoreCase]);
 end;
 
 function MoneyText(const C: Currency): string;
@@ -602,7 +583,7 @@ begin
       while not qryTranItems.Eof do
         begin
           S := Trim(qryTranItemsDescription.AsString);
-          if qryTranItemsKT.AsFloat > 0 then
+          if (qryTranItemsKT.AsFloat > 0) and not ShowsKarat(S, qryTranItemsKT.AsFloat) then
             S := S + ' ' + FormatFloat('0.##', qryTranItemsKT.AsFloat) + 'K';
           if qryTranItemsWeight.AsFloat > 0 then
             S := S + ' ' + FormatFloat('0.##', qryTranItemsWeight.AsFloat) + qryTranItemsWUnit.AsString;
@@ -679,16 +660,6 @@ begin
   AddLine(Lines, plCenter, 'Thank you!');
 
   PrintLines(T, 'Layaway Receipt', [DM.qryStoreSTORE_NAME.AsString], Lines);
-end;
-
-procedure TDMReports.PrintPurchasePayoutLetter(PaymentNo: integer; const T: TPrintTarget);
-begin
-  ReceiptNotDesigned('Letter purchase payout receipt', T);
-end;
-
-procedure TDMReports.PrintPurchasePayout80mm(PaymentNo: integer; const T: TPrintTarget);
-begin
-  ReceiptNotDesigned('80 mm purchase payout receipt', T);
 end;
 
 { The sale receipt is a PrintLines listing (uPrinting), so Letter and 80 mm
