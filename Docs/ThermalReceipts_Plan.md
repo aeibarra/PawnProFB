@@ -213,7 +213,10 @@ Since 2026-12-02 every 80 mm receipt prints through one shared ReportBuilder lay
 - **Why:** stores may have an Epson or a Star TSP100. The raw ESC/POS version (commit b5ac645) was Epson-only.
 - **Printer setup on each PC:** set the 80 mm roll paper, the cut and the cash drawer in the driver's Printing preferences. The receipt uses the driver's default paper and its printable width, up to 72 mm.
 - **History:** drawing the text on the printer canvas through the Epson driver often put centered lines about 7 mm to the right. The cause was never found. A ReportBuilder sample (`Tools/RBReceiptTest`) printed centered through the same driver.
-- **Still to test:** the four receipts on the TM-T20IV, several prints each; a Star TSP100.
+- **Epson TM-T20IV print quality (set at every install):** TM-T20IV Utility > Main > Basic Settings > Printing Control: **Print speed Level 8**, **Print density Level 6**, then Set. The factory speed (16) prints pale, broken letters; on 2026-12-03 slowing it gave clearly darker, cleaner text. The printer stays at its only resolution, 203 dpi. PawnPro cannot set these.
+- **Printer's own font (FontA11) tried 2026-12-03, not used:** no clearer than Arial bold, and left-aligned lines once printed centered. Arial bold stays.
+- **Error LED flashing about every 5 s (TM-T20IV):** the network cable is not connected; harmless on USB.
+- **Still to test:** a Star TSP100.
 - **Look:** Arial, all bold (regular printed too light), 10 pt and 11 pt for titles and totals, nothing smaller, no extra line spacing, Qty at the right edge when a line has no amount.
 
 ## Open questions
