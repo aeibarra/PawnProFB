@@ -13,6 +13,7 @@ object frmPaymentLayaway: TfrmPaymentLayaway
   Font.Style = []
   PopupMode = pmAuto
   Position = poOwnerFormCenter
+  OnClose = FormClose
   OnShow = FormShow
   TextHeight = 21
   object GroupBox1: TGroupBox

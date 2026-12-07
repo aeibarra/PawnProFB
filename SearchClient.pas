@@ -995,6 +995,7 @@ type
     procedure AddEditPayments(NewRow: boolean);
     procedure AddEditLayaway(NewRow: boolean);
     function IsInactiveLayawaySelected: boolean;
+    function IsClosedPawnSelected: boolean;
     function SelectedTransactionItemCount: Integer;
     function SearchFieldFocused: boolean;
     procedure ShowClientFilters;
@@ -1331,13 +1332,77 @@ begin
   end;
 end;
 
+{ A client is deleted only when nothing is recorded for them. The database
+  deletes a client's transactions, items and payments with the client
+  (FK_TRANSACTIONS_CUSTOMER is ON DELETE CASCADE): one click would erase their
+  whole history, without the reason and the sale-ticket voids that Delete
+  Transaction takes care of. A client entered by mistake has nothing yet; their
+  ID photos go with them. }
 procedure TfrmClients.btnClientDeleteClick(Sender: TObject);
+var
+  CustNo, TranCount, PhotoNo: integer;
+  Photos: TArray<integer>;
+  Q: TFDQuery;
+  StartedFBTrans: Boolean;
 begin
-  if MessageDlg('Are you sure you wish to delete this Client?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+  if not DM.qryCustomers.Active or DM.qryCustomers.IsEmpty then
+    exit;
+  CustNo := DM.qryCustomersCUST_NO.AsInteger;
+
+  TranCount := DM.ConnFB.ExecSQLScalar('SELECT COUNT(*) FROM TRANSACTIONS WHERE CUST_NO = :C', [CustNo]);
+  if TranCount > 0 then
     begin
-      DM.qryCustomers.Delete;
-//      DM.qryCustomers.ApplyUpdates;
+      PawnInfo(Format('This client has %d transaction(s), so the client cannot be deleted: ' +
+                      'it would delete all their pawns, purchases and layaways too.' + sLineBreak + sLineBreak +
+                      'If they were entered by mistake, delete the transactions first.', [TranCount]),
+               'Delete Client', Self);
+      exit;
     end;
+
+  if not PawnConfirm('Delete this client?', 'Delete Client', Self) then
+    exit;
+
+  // Their ID photos: customer-ID type only (an item picture can have the same
+  // row number).
+  Photos := nil;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := DM.ConnFB;
+    Q.SQL.Text := 'SELECT IMAGES_DATA_NO FROM IMAGES_DATA WHERE IMAGE_TYPE_NO = :T AND IMAG_REF_TO_ROW_NO = :C';
+    Q.ParamByName('T').AsInteger := ImageType_CustomerID;
+    Q.ParamByName('C').AsInteger := CustNo;
+    Q.Open;
+    while not Q.Eof do
+      begin
+        Photos := Photos + [Q.Fields[0].AsInteger];
+        Q.Next;
+      end;
+  finally
+    Q.Free;
+  end;
+
+  StartedFBTrans := False;
+  if not DM.ConnFB.InTransaction then
+    begin
+      DM.ConnFB.StartTransaction;
+      StartedFBTrans := True;
+    end;
+  try
+    DM.qryCustomers.Delete;
+    // Through the storage in use: FILE deletes the picture file (it reads the
+    // row for the path, so the rows go after), DATABASE the row itself.
+    for PhotoNo in Photos do
+      if Assigned(DeleteImageProc) then
+        DeleteImageProc(PhotoNo);
+    DM.ConnFB.ExecSQL('DELETE FROM IMAGES_DATA WHERE IMAGE_TYPE_NO = :T AND IMAG_REF_TO_ROW_NO = :C',
+                      [ImageType_CustomerID, CustNo]);
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Commit;
+  except
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Rollback;
+    raise;
+  end;
 end;
 
 procedure TfrmClients.Button1Click(Sender: TObject);
@@ -1579,7 +1644,13 @@ begin
 
   if IsInactiveLayawaySelected then
     begin
-      MessageDlg('Payments cannot be added or modified on an inactive layaway. Re-open the layaway first.', mtInformation, [mbOK], 0);
+      PawnInfo('Payments cannot be added or modified on an inactive layaway. Re-open the layaway first.', 'Layaway Payment', Self);
+      exit;
+    end;
+
+  if IsClosedPawnSelected then
+    begin
+      PawnInfo('This pawn is closed, so its payments cannot be added or changed. Reactivate the pawn first.', 'Payment', Self);
       exit;
     end;
 
@@ -1654,21 +1725,20 @@ var
 begin
   if IsInactiveLayawaySelected then
     begin
-      MessageDlg('Payments cannot be deleted on an inactive layaway. Re-open the layaway first.', mtInformation, [mbOK], 0);
+      PawnInfo('Payments cannot be deleted on an inactive layaway. Re-open the layaway first.', 'Layaway Payment', Self);
+      exit;
+    end;
+
+  if IsClosedPawnSelected then
+    begin
+      PawnInfo('This pawn is closed, so its payments cannot be deleted. Reactivate the pawn first.', 'Payment', Self);
       exit;
     end;
 
   if MessageDlg('Are you sure you wish to delete this Payment?', mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
     exit;
 
-  if pgTransactions.ActivePageIndex = 2 then //Layaway
-    begin
-      DM.qryPayments.Delete;
-      DM.RecalcLayawayPBalance;
-      exit;
-    end;
-
-  // Pawn: the delete and the new balances (the pawn's and every later
+  // The delete and the new balances (the pawn's or layaway's, and every later
   // payment's) are saved together or not at all.
   TranNo := DM.qryTransactionsTRANSACTION_NO.AsInteger;
   StartedFBTrans := False;
@@ -1679,7 +1749,10 @@ begin
     end;
   try
     DM.qryPayments.Delete;
-    DM.RebuildPawnBalances(TranNo);
+    if pgTransactions.ActivePageIndex = 2 then //Layaway
+      DM.RecalcLayawayPBalance
+    else
+      DM.RebuildPawnBalances(TranNo);
     if StartedFBTrans and DM.ConnFB.InTransaction then
       DM.ConnFB.Commit;
   except
@@ -1929,7 +2002,7 @@ begin
 
   if DM.qryTransactionsTRAN_STATUS.AsString = TranStatus_Inactive then
     begin
-      MsgInfo('This Layaway is already close.');
+      PawnInfo('This layaway is already closed.', 'Close Layaway', Self);
       exit;
     end;
 
@@ -2952,6 +3025,13 @@ begin
     frmEnterLayaway.Free;
   end;
 
+  // A changed amount rebuilt the payments' balances: show them.
+  if Saved and not NewRow and DM.qryPayments.Active then
+    begin
+      DM.qryPayments.Close;
+      DM.qryPayments.Open;
+    end;
+
   // Only for a NEW one, and only once it really saved. Reopening item entry
   // every time somebody edits an existing layaway's amount would be nagging.
   if NewRow and Saved and (DM.qryTransactionsTRANSACTION_NO.AsInteger > 0) then
@@ -3386,6 +3466,16 @@ begin
   Result := (DM.qryTransactionsTRANSACTION_NO.AsInteger > 0) and
             (DM.qryTransactionsTRAN_TYPE.AsString = TranLayaway) and
             (DM.qryTransactionsTRAN_STATUS.AsString = TranStatus_Inactive);
+end;
+
+// A closed pawn (redeemed, defaulted or voided) takes no payment changes, as a
+// closed layaway: a payment would change a balance the close already settled.
+// Reactivate puts the pawn back to active first.
+function TfrmClients.IsClosedPawnSelected: boolean;
+begin
+  Result := (DM.qryTransactionsTRANSACTION_NO.AsInteger > 0) and
+            (DM.qryTransactionsTRAN_TYPE.AsString = TranPawn) and
+            (DM.qryTransactionsTRAN_STATUS.AsString <> TranStatus_Active);
 end;
 
 procedure TfrmClients.lblPawnDefaultDateGetText(Sender: TObject;

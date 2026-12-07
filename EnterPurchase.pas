@@ -85,7 +85,7 @@ begin
 
   if DM.qryTransactionsTRAN_PAWN_AMOUNT.AsFloat <= 0 then
     begin
-      MessageDlg('Please enter purchase amount.', mtInformation, [mbOk], 0);
+      PawnInfo('Please enter the purchase amount.', 'Purchase', Self);
       edAmount.SetFocus;
       exit;
     end;

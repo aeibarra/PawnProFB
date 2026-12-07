@@ -192,6 +192,12 @@ begin
   CheckScreen('3.3', D, T, T - 59, 100, 10, nil, 20, 10, T + 1, 10);
   CheckScreen('3.4', D, T, T - 60, 100, 10, nil, 30, 20, T + 30, 10);
 
+  // Redeemed the day after the pawn (or the same day): principal plus the
+  // first period's whole interest, $100 + $10, with either setting.
+  CheckScreen('next day D', D, T, T - 1, 100, 10, nil, 10, 0, T + 29, 10);
+  CheckScreen('same day D', D, T, T, 100, 10, nil, 10, 0, T + 30, 10);
+  CheckScreen('next day M', M, T, T - 1, 100, 10, nil, 10, 0, Dt(2026, 4, 14), 10);
+
   P := NewPayments;
   try
     AddPay(P, T, 20, 100);  // 3.5: $20 all interest

@@ -364,13 +364,14 @@ type
     function GetNextTicketNo(TicketKey: string): integer;
     function GetTotalPaid: Currency;
     procedure RecalcLayawayPBalance;
+    procedure ReloadAfterRollback(TransactionNo: integer);
     procedure RebuildPawnBalances(TransactionNo: integer);
     procedure ReactivateLayway(TransactionNo: integer);
     procedure CancelLayaway(TransactionNo: integer);
     procedure LaywayClosePayoffBalance(TransactionNo: integer; AddBalancePayment: boolean);
     procedure UpdateLastTicketNo(TicketKey: string; TicketNo: integer);
     function TicketNoUsed(const TicketKey, TicketNo: string; ExceptTransactionNo: integer = 0): boolean;
-    function TakeNextTicketNo(const TicketKey: string): integer;
+    function TakeNextTicketNo(const TicketKey: string; Wanted: integer = 0): integer;
     function AssignNewTicketNo(const TicketKey: string; SuggestedNo: integer; out Msg: string): boolean;
     function TicketNoChangeAllowed(const TicketKey: string; out Msg: string): boolean;
     procedure CalcUnitCostFromWeight(TransactionNo: integer);
@@ -573,15 +574,29 @@ begin
   Result := Format('%.6d', [Key]);
 end;
 
+{ The counter's next number, as SQL over TABLE_KEYS.LAST_KEY: pawns and
+  purchases + 1; layaways from LayawayTicketStartAfter + a random
+  1..LayawayTicketMaxStep, as sale tickets (see CompleteSale), so a customer
+  can't tell from two layaway receipts how many layaways the store made. }
+function NextTicketNoSQL(const TicketKey: string): string;
+begin
+  if SameText(TicketKey, LayawayTicketNo) then
+    Result := Format('MAXVALUE(LAST_KEY, %d) + 1 + CAST(FLOOR(RAND() * %d) AS INTEGER)',
+                     [LayawayTicketStartAfter, LayawayTicketMaxStep])
+  else
+    Result := 'LAST_KEY + 1';
+end;
+
 function TDM.GetNextTicketNo(TicketKey: string): integer;
 begin
   if not SameText(TicketKey, PawnTicketNo) and
      not SameText(TicketKey, LayawayTicketNo) then
     raise Exception.CreateFmt('Unsupported TABLE_KEYS ticket name: %s', [TicketKey]);
 
+  // Only shown on the screen: the number is taken at Save (AssignNewTicketNo).
   Result := OpenSQLStatementFB(Format(
-    'SELECT LAST_KEY FROM TABLE_KEYS WHERE TABLE_NAME = %s',
-    [QuotedStr(TicketKey)])) + 1;
+    'SELECT %s FROM TABLE_KEYS WHERE TABLE_NAME = %s',
+    [NextTicketNoSQL(TicketKey), QuotedStr(TicketKey)]));
 end;
 
 procedure TDM.UpdateLastTicketNo(TicketKey: string; TicketNo: integer);
@@ -620,7 +635,7 @@ begin
     [TicketNo, ExceptTransactionNo]) > 0;
 end;
 
-function TDM.TakeNextTicketNo(const TicketKey: string): integer;
+function TDM.TakeNextTicketNo(const TicketKey: string; Wanted: integer): integer;
 var
   Tries: integer;
 begin
@@ -629,11 +644,21 @@ begin
     raise Exception.Create('TakeNextTicketNo must run inside the save''s transaction.');
   TicketTypesSQL(TicketKey);  // checks the key
 
+  // The number the screen showed (Wanted), unless a save since then (another
+  // PC) has reached it: a later ticket always gets a higher number. For a
+  // layaway the random step was drawn when the screen opened, so the saved
+  // number is the one shown.
+  if (Wanted > 0) and
+     (ConnFB.ExecSQL('UPDATE TABLE_KEYS SET LAST_KEY = :W WHERE TABLE_NAME = :TABLE_NAME AND LAST_KEY < :W',
+                     [Wanted, TicketKey]) = 1) and
+     not TicketNoUsed(TicketKey, IntToStr(Wanted)) then
+    Exit(Wanted);
+
   // Skips numbers already used (typed by hand earlier, or a counter set back).
   for Tries := 1 to 1000 do
   begin
-    if ConnFB.ExecSQL('UPDATE TABLE_KEYS SET LAST_KEY = LAST_KEY + 1 WHERE TABLE_NAME = :TABLE_NAME',
-                      [TicketKey]) = 0 then
+    if ConnFB.ExecSQL('UPDATE TABLE_KEYS SET LAST_KEY = ' + NextTicketNoSQL(TicketKey) +
+                      ' WHERE TABLE_NAME = :TABLE_NAME', [TicketKey]) = 0 then
       raise Exception.CreateFmt('The ticket counter %s is missing (TABLE_KEYS).', [TicketKey]);
     Result := ConnFB.ExecSQLScalar('SELECT LAST_KEY FROM TABLE_KEYS WHERE TABLE_NAME = :TABLE_NAME',
                                    [TicketKey]);
@@ -649,8 +674,9 @@ var
   No: integer;
 begin
   // A NEW transaction, at Save, inside its database transaction, before Post.
-  // Left as suggested (or blank): the next number from the counter, now; Msg
-  // says so if it isn't the one the screen showed. Typed: kept and the counter
+  // Left as suggested (or blank): the number shown if no save has reached it
+  // since, otherwise the next one from the counter; Msg says so if it isn't
+  // the one the screen showed. Typed: kept and the counter
   // moved up to it, but False (Msg says why) if another transaction on the
   // same counter already has it.
   Msg := '';
@@ -659,7 +685,7 @@ begin
 
   if (Typed = '') or (Typed = IntToStr(SuggestedNo)) then
   begin
-    No := TakeNextTicketNo(TicketKey);
+    No := TakeNextTicketNo(TicketKey, SuggestedNo);
     qryTransactionsTRAN_TICKET_NO.AsInteger := No;
     if No <> SuggestedNo then
       Msg := Format('Saved as ticket %d (ticket %d was already used).', [No, SuggestedNo]);
@@ -1809,6 +1835,14 @@ var
 begin
   if IntRate <= 0 then
     IntRate := 10;
+
+  // No amount yet (0 typed, or cleared): no interest. The minimum-interest
+  // branches below divide by the amount.
+  if Amount <= 0 then
+    begin
+      IntAmount := 0;
+      exit;
+    end;
 
   case InterestCalcMethod of
   1: //Standard Method 10% min $5.00
@@ -3017,8 +3051,13 @@ begin
   except
     on E: Exception do
     begin
+      // Started here: undo, and leave nothing half-edited on screen. When
+      // called inside a caller's transaction, the caller does this.
       if StartedFBTrans and ConnFB.InTransaction then
+      begin
         ConnFB.Rollback;
+        ReloadAfterRollback(TransactionNo);
+      end;
 
       raise Exception.Create('Error updating Layaway status: ' + E.Message);
     end;
@@ -3058,8 +3097,13 @@ begin
   except
     on E: Exception do
     begin
+      // Started here: undo, and leave nothing half-edited on screen. When
+      // called inside a caller's transaction, the caller does this.
       if StartedFBTrans and ConnFB.InTransaction then
+      begin
         ConnFB.Rollback;
+        ReloadAfterRollback(TransactionNo);
+      end;
 
       raise Exception.Create('Error canceling Layaway: ' + E.Message);
     end;
@@ -3120,8 +3164,13 @@ begin
   except
     on E: Exception do
     begin
+      // Started here: undo, and leave nothing half-edited on screen. When
+      // called inside a caller's transaction, the caller does this.
       if StartedFBTrans and ConnFB.InTransaction then
+      begin
         ConnFB.Rollback;
+        ReloadAfterRollback(TransactionNo);
+      end;
 
       raise Exception.Create('Error updating Layaway status: ' + E.Message);
     end;
@@ -3186,16 +3235,65 @@ begin
   qryTotalPaid.Close;
 end;
 
+{ A layaway's balances come from all its payments, as RebuildPawnBalances does
+  for a pawn: each payment's PRINC_BALANCE becomes the layaway's total less
+  everything paid up to and including it (date order, then entry order), and
+  the layaway's PRINC_BALANCE the total less all paid. Before, only the
+  layaway's balance was set, so editing or deleting an older payment left
+  that payment and the later ones showing wrong balances (and a reprinted
+  receipt with them). Works on the current qryTransactions record. Call after
+  a payment is saved or deleted, or the layaway's amount changed, in the same
+  database transaction; the caller reopens qryPayments. }
 procedure TDM.RecalcLayawayPBalance;
 var
-  TotalPaid, PricBalance: Currency;
+  Q: TFDQuery;
+  Balance: Currency;
 begin
-  TotalPaid := GetTotalPaid;
-  PricBalance := DM.qryTransactionscTotalSalesAmount.AsCurrency - TotalPaid;
+  Balance := qryTransactionscTotalSalesAmount.AsCurrency;
 
-  DM.qryTransactions.Edit;
-  DM.qryTransactionsPRINC_BALANCE.AsFloat := PricBalance;
-  DM.qryTransactions.Post;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := ConnFB;
+    Q.SQL.Text :=
+      'SELECT PAYMENT_NO, PAY_AMOUNT, PRINC_BALANCE FROM PAYMENTS ' +
+      'WHERE TRANSACTION_NO = :T ORDER BY PAY_DATE, PAYMENT_NO';
+    Q.ParamByName('T').AsInteger := qryTransactionsTRANSACTION_NO.AsInteger;
+    Q.Open;
+    Q.FetchAll;
+    while not Q.Eof do
+    begin
+      Balance := RoundCents(Balance - Q.FieldByName('PAY_AMOUNT').AsCurrency);
+      if Q.FieldByName('PRINC_BALANCE').IsNull or (Q.FieldByName('PRINC_BALANCE').AsCurrency <> Balance) then
+        ConnFB.ExecSQL('UPDATE PAYMENTS SET PRINC_BALANCE = :B WHERE PAYMENT_NO = :P',
+                       [Balance, Q.FieldByName('PAYMENT_NO').AsInteger], [ftCurrency, ftInteger]);
+      Q.Next;
+    end;
+  finally
+    Q.Free;
+  end;
+
+  qryTransactions.Edit;
+  qryTransactionsPRINC_BALANCE.AsCurrency := Balance;
+  qryTransactions.Post;
+end;
+
+{ After a save that failed and was rolled back: no dataset is left half-edited
+  (a later scroll would post it on its own, outside any database transaction),
+  and the transaction list shows again what the database holds -- a Post that
+  had gone through before the failure was undone with the rest. }
+procedure TDM.ReloadAfterRollback(TransactionNo: integer);
+begin
+  if qryPayments.Active and (qryPayments.State in dsEditModes) then
+    qryPayments.Cancel;
+  if qryTransactions.Active and (qryTransactions.State in dsEditModes) then
+    qryTransactions.Cancel;
+  if qryTransactions.Active then
+    RefreshFBQry(qryTransactions, TransactionNo, 'TRANSACTION_NO');
+  if qryPayments.Active then
+    begin
+      qryPayments.Close;
+      qryPayments.Open;
+    end;
 end;
 
 { A pawn's balances come from all its payments, never from the payment saved

@@ -66,7 +66,7 @@ procedure TfrmEnterLayaway.btnSaveClick(Sender: TObject);
 var
   DateMsg: string;
   TotalPaid: Currency;
-  StartedFBTrans, AutoNo: Boolean;
+  StartedFBTrans, AutoNo, Posted: Boolean;
   TicketMsg: string;
 begin
   // A wrong date decides which day this reaches law enforcement, and
@@ -85,7 +85,7 @@ begin
 
   if DM.qryTransactionsTRAN_PAWN_AMOUNT.AsFloat <= 0 then
     begin
-      MessageDlg('Please enter purchase amount.', mtInformation, [mbOk], 0);
+      PawnInfo('Please enter the layaway amount.', 'Layaway', Self);
       edAmount.SetFocus;
       exit;
     end;
@@ -101,6 +101,7 @@ begin
   // Ticket number taken inside the save: see TDM.AssignNewTicketNo.
   TicketMsg := '';
   StartedFBTrans := False;
+  Posted := False;
   if not DM.ConnFB.InTransaction then
   begin
     DM.ConnFB.StartTransaction;
@@ -132,13 +133,30 @@ begin
       end;
 
     DM.qryTransactions.Post;
+    Posted := True;
+
+    // A changed amount changes every payment's balance too.
+    if not NewRow then
+      DM.RecalcLayawayPBalance;
 
     if StartedFBTrans and DM.ConnFB.InTransaction then
       DM.ConnFB.Commit;
   except
-    if StartedFBTrans and DM.ConnFB.InTransaction then
-      DM.ConnFB.Rollback;
-    raise;
+    on E: Exception do
+      begin
+        if StartedFBTrans and DM.ConnFB.InTransaction then
+          DM.ConnFB.Rollback;
+        // The layaway itself was not saved: the screen keeps what was typed,
+        // to correct and Save again.
+        if not Posted then
+          raise;
+        // Saved, then the balances failed and the rollback undid both, but
+        // the list still shows it saved: reload what the database holds.
+        DM.ReloadAfterRollback(DM.qryTransactionsTRANSACTION_NO.AsInteger);
+        PawnWarn('The layaway was not saved:' + sLineBreak + E.Message, 'Layaway', Self);
+        ModalResult := mrCancel;
+        exit;
+      end;
   end;
 
   if NewRow and (TicketMsg <> '') then

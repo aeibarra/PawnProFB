@@ -22,6 +22,7 @@ type
     procedure FormShow(Sender: TObject);
     procedure btnCancelClick(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
+    procedure FormClose(Sender: TObject; var Action: TCloseAction);
   private
     OriginalPayAmount: Currency;
   public
@@ -35,7 +36,7 @@ implementation
 
 {$R *.dfm}
 
-uses PawnDM, PawnGlobal;
+uses PawnDM, PawnGlobal, uPawnDialogs;
 
 procedure TfrmPaymentLayaway.btnCancelClick(Sender: TObject);
 begin
@@ -84,13 +85,13 @@ var
   TotalPaid: Currency;
   PricBalance: Currency;
   CloseLayaway: boolean;
-  StartedFBTrans: Boolean;
+  StartedFBTrans, Posted: Boolean;
 begin
   CloseLayaway := false;
   StartedFBTrans := False;
   if DM.qryPaymentsPAY_AMOUNT.AsCurrency <= 0 then
   begin
-    MessageDlg('Please enter amount to pay.', mtInformation, [mbOk], 0);
+    PawnInfo('Please enter the amount paid.', 'Layaway Payment', Self);
     edAmount.SetFocus;
     exit;
   end;
@@ -104,7 +105,7 @@ begin
 
   if PricBalance < 0  then
   begin
-    if MessageDlg('You are paying more than the balance. Continue?', mtInformation, [mbYes, mbNo], 0) = mrNo then
+    if not PawnConfirm('You are paying more than the balance. Continue?', 'Layaway Payment', Self) then
       exit;
   end;
 
@@ -119,13 +120,15 @@ begin
     StartedFBTrans := True;
   end;
 
+  Posted := False;
   try
     DM.qryPayments.Post;
+    Posted := True;
 
-    DM.qryTransactions.Edit;
-    DM.qryTransactionsPRINC_BALANCE.AsFloat := DM.qryPaymentsPRINC_BALANCE.AsFloat;
-    DM.qryTransactionsINTEREST_BALANCE.AsFloat := DM.qryPaymentsINTEREST_BALANCE.AsFloat;
-    DM.qryTransactions.Post;
+    // Every payment's balance and the layaway's, from all the payments: an
+    // edited older payment must not get the layaway's current balance, and
+    // the later ones follow it.
+    DM.RecalcLayawayPBalance;
 
     if CloseLayaway then
       DM.LaywayClosePayoffBalance(DM.qryTransactionsTRANSACTION_NO.AsInteger, false);
@@ -133,13 +136,39 @@ begin
     if StartedFBTrans and DM.ConnFB.InTransaction then
       DM.ConnFB.Commit;
   except
-    if StartedFBTrans and DM.ConnFB.InTransaction then
-      DM.ConnFB.Rollback;
-    raise;
+    on E: Exception do
+      begin
+        if StartedFBTrans and DM.ConnFB.InTransaction then
+          DM.ConnFB.Rollback;
+        // The payment itself was not saved: the screen keeps it, to correct
+        // and Save again (the layaway is left as it was).
+        if not Posted then
+          begin
+            if DM.qryTransactions.State in dsEditModes then
+              DM.qryTransactions.Cancel;
+            raise;
+          end;
+        // Saved, then a later step failed and the rollback undid it all, but
+        // the screen still shows it saved: reload what the database holds.
+        DM.ReloadAfterRollback(DM.qryTransactionsTRANSACTION_NO.AsInteger);
+        PawnWarn('The payment was not saved:' + sLineBreak + E.Message + sLineBreak + sLineBreak +
+                 'Please enter it again.', 'Layaway Payment', Self);
+        ModalResult := mrCancel;
+        exit;
+      end;
   end;
 
   ModalResult := mrOk;
 
+end;
+
+// Closing with the title-bar X (or after a failed save) must not leave the
+// payment half-entered: a later scroll would save it on its own, outside any
+// database transaction.
+procedure TfrmPaymentLayaway.FormClose(Sender: TObject; var Action: TCloseAction);
+begin
+  if DM.qryPayments.State in dsEditModes then
+    DM.qryPayments.Cancel;
 end;
 
 procedure TfrmPaymentLayaway.FormShow(Sender: TObject);

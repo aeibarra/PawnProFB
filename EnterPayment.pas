@@ -201,9 +201,17 @@ begin
 end;
 
 function TfrmEnterPayment.PastDueUnpaid: Currency;
+var
+  Paid: Currency;
 begin
-  // Interest past due that this payment's interest leaves unpaid.
-  Result := InterestOwedToday - DM.qryPaymentsPAY_INTEREST.AsCurrency;
+  // Interest past due that this payment's interest leaves unpaid: none when
+  // nothing is past due. A negative interest pays none (Save refuses it);
+  // taken as typed, $0.00 past due less -20.00 looked like $20.00 unpaid and
+  // zeroed the principal with a message about $0.00.
+  Paid := DM.qryPaymentsPAY_INTEREST.AsCurrency;
+  if Paid < 0 then
+    Paid := 0;
+  Result := InterestOwedToday - Paid;
   if Result < 0 then
     Result := 0;
 end;
@@ -218,7 +226,7 @@ end;
 
 procedure TfrmEnterPayment.btnSaveClick(Sender: TObject);
 var
-  StartedFBTrans: Boolean;
+  StartedFBTrans, Posted: Boolean;
   Amount, Principal, Balance, RedeemAmount: Currency;
 begin
   // Alt+S saves without leaving the box being typed in: take what is on
@@ -227,6 +235,21 @@ begin
 
   Amount := DM.qryPaymentsPAY_AMOUNT.AsCurrency;
   Principal := DM.qryPaymentsPAY_PRINCIPAL.AsCurrency;
+
+  // A payment is money received: never $0 or less, and neither part below 0
+  // (a negative interest would let the principal exceed the amount).
+  if Amount <= 0 then
+    begin
+      PawnInfo('Please enter the amount paid.', 'Payment', Self);
+      edAmount.SetFocus;
+      exit;
+    end;
+  if (Principal < 0) or (DM.qryPaymentsPAY_INTEREST.AsCurrency < 0) then
+    begin
+      PawnInfo('Interest and principal cannot be negative.', 'Payment', Self);
+      edPayInterest.SetFocus;
+      exit;
+    end;
 
   if Amount <> Principal + DM.qryPaymentsPAY_INTEREST.AsCurrency then
     begin
@@ -280,8 +303,10 @@ begin
     StartedFBTrans := True;
   end;
 
+  Posted := False;
   try
     DM.qryPayments.Post;
+    Posted := True;
 
     // From all the payments, not this one: saving an older payment must not
     // put its old balance back on the pawn.
@@ -290,9 +315,22 @@ begin
     if StartedFBTrans and DM.ConnFB.InTransaction then
       DM.ConnFB.Commit;
   except
-    if StartedFBTrans and DM.ConnFB.InTransaction then
-      DM.ConnFB.Rollback;
-    raise;
+    on E: Exception do
+      begin
+        if StartedFBTrans and DM.ConnFB.InTransaction then
+          DM.ConnFB.Rollback;
+        // The payment itself was not saved: the screen keeps it, to correct
+        // and Save again.
+        if not Posted then
+          raise;
+        // Saved, then the balances failed and the rollback undid both, but
+        // the screen still shows it saved: reload what the database holds.
+        DM.ReloadAfterRollback(DM.qryTransactionsTRANSACTION_NO.AsInteger);
+        PawnWarn('The payment was not saved:' + sLineBreak + E.Message + sLineBreak + sLineBreak +
+                 'Please enter it again.', 'Payment', Self);
+        ModalResult := mrCancel;
+        exit;
+      end;
   end;
   
   ModalResult := mrOK;

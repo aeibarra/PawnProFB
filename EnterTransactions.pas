@@ -361,8 +361,12 @@ var
   TicketMsg, TicketInfo: string;
   TypedNo: integer;
   AutoNo: boolean;
+  Posted: boolean;
+  TranNo: integer;
 begin
   StartedFBTrans := False;
+  Posted := False;
+  TranNo := 0;
   TicketInfo := '';
   btnSave.SetFocus;
 
@@ -456,6 +460,8 @@ begin
        (DM.qryTransactionsTRAN_PAWN_AMOUNT.OldValue <> DM.qryTransactionsTRAN_PAWN_AMOUNT.Value);
 
      DM.qryTransactions.Post;
+     Posted := True;
+     TranNo := DM.qryTransactionsTRANSACTION_NO.AsInteger;
      if PawnAmountChanged then
        DM.RebuildPawnBalances(DM.qryTransactionsTRANSACTION_NO.AsInteger);
 //    DM.qryTransactions.Refresh;
@@ -539,10 +545,24 @@ begin
 //    Application.ProcessMessages;
 //    DM.qryTransactions.Refresh;
   except
-    if StartedFBTrans and DM.ConnFB.InTransaction then
-      DM.ConnFB.Rollback;
-    DM.qryTransactions.Refresh;
-    Raise;
+    on E: Exception do
+      begin
+        if StartedFBTrans and DM.ConnFB.InTransaction then
+          DM.ConnFB.Rollback;
+        // The pawn itself was not saved: the screen keeps what was typed, to
+        // correct and Save again. (Refreshing here, as before, posted it again
+        // outside the transaction.)
+        if not Posted then
+          raise;
+        // It was saved, then a later step failed and the rollback undid it all,
+        // but the list still shows it saved: reload what the database holds and
+        // close, since this screen's boxes would now show another row.
+        DM.ReloadAfterRollback(TranNo);
+        PawnWarn('The pawn was not saved:' + sLineBreak + E.Message + sLineBreak + sLineBreak +
+                 'Please enter it again.', 'Pawn', Self);
+        ModalResult := mrCancel;
+        exit;
+      end;
   end;
 
   // e.g. "Saved as ticket 1236 (ticket 1235 was already used)."
@@ -553,6 +573,9 @@ end;
 
 procedure TfrmEnterTransaction.First1Click(Sender: TObject);
 begin
+  // The rate is the interest over the amount: nothing to work out without one.
+  if DM.qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency <= 0 then
+    exit;
   DM.qryTransactionsTRAN_INTEREST.AsFloat := DM.qryTransactionsINTEREST_BALANCE.AsFloat / DM.qryTransactionsTRAN_PAWN_AMOUNT.AsFloat * 100;
 end;
 

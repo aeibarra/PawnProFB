@@ -63,6 +63,10 @@ const
   // work out the store's sales volume. Order is kept: a later ticket is higher.
   SaleTicketStartAfter = 3999;
   SaleTicketMaxStep = 9;
+  // Layaway ticket numbers the same way, from 5000 (5000-5008 first). Older
+  // layaways keep their numbers; pawn and purchase numbers still go up by 1.
+  LayawayTicketStartAfter = 4999;
+  LayawayTicketMaxStep = 9;
 
   // SALES.SALE_STATUS
   SaleStatus_Completed = 'C';

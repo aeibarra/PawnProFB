@@ -36,6 +36,17 @@ Status: **Fix** (agreed, to do), **Fixed** (done, waiting for test), **Tested**,
 | 24 | (Found in test 10.8 on Receive Stock, item 062086) Receive Stock's item screen: a stone that fails to save gives no reason, and Save again gives a technical error | Ours | Valid, and older than this review. The message was only "The stones could not be saved.", with no reason. From the code: pressing Save again would show "Dataset not in edit or insert mode", because the item had already been saved by the first Save (the pawn item screen had the same fault, fixed in item 10). The stones were not saved in a transaction of their own. Fix: see "Item 24 fix" below. Done 2026-12-05, not committed. Tests 24.1–24.4 passed 2026-12-05 on the Perez copy, but on the layaway item screen (layaway 4, CUBAN CHAIN 062081; I deleted stone 34231), which runs the same shared save. An earlier try on pawn item 054557 gave no error because the stone had not actually been changed: FireDAC keeps no pending change for an edit with no change, so there is nothing to lose (checked on the throwaway database). Then 24.2–24.4 passed on Receive Stock's own item screen (item 062086; I deleted stone 34233 while the user had changed its carat and removed stone 34234): the new message on both Saves, no other error; the database still had 34234 after the failed save (the removal rolled back with it), and after Cancel and reopening only 34234 was left | Tested |
 | 25 | (Found while checking test 17.4) In FILE mode every picture is also stored in the database | High | Valid, and older than this review (since the Firebird version). (a) The Item Pictures screen (item and customer ID photos) put each picture into its database row before saving it as a file, so a FILE-mode store keeps every picture twice: on the Perez copy all 107 pictures since July, e.g. 41195_07_01 is 139 KB on disk and 139 KB in the database. About 120–140 KB more database and backup per picture; nothing reads that copy in FILE mode. (b) Found with it, not reachable: Export Images > Extract Images to Folder wrote every row out to its file, including rows with no picture data, which on a FILE-mode store would turn each such picture on disk into a 0-byte file (5,629 on the Perez copy). Its Migrate to Folder tab has been disabled in every version since 2026-06-26 (`ImagesStorageSettings.FormCreate`), so no store could press it; guarded anyway, in case the tab is turned back on for the disk-only migration. Fix: see "Item 25 fix" below. Done 2026-12-07, not committed. Stores using cameras need this version. Tests 25.1–25.3 passed 2026-12-07 on the Perez copy (pictures 5745–5747 and the retaken 5744: files on disk, no database copy); 25.4 not testable (the tab is disabled) | Tested |
 | 26 | (Found in test 8.6) LeadsOnline export: Cancel cannot stop a send | Medium (SOAP stores) | Valid, and older than this review (since 2026-08-14, commit 016e14f), so the stores on the web service have it. The send held the window from start to finish and let it respond only after each whole ticket. The Close button's change to Cancel, and the "Submitting n of m" progress, were never drawn before the first ticket ended, so with one ticket ticked there was no Cancel at all. A Cancel click during a ticket's photos waited for the whole ticket, although the code was written to stop between photos; on a bad line each photo waits out its own retry, so the screen looked frozen. Fix: see "Item 26 fix" below. Done 2026-12-07, not committed. Tests 26.1–26.3 passed 2026-12-07 on 41206 (Cancel after the first photo: "1 image(s) sent, 2 failed", nothing saved); 26.4 passed (Cancel during the 4th of 5: "Cancelled after 4 of 5", the 5th untouched) | Tested |
+| 27 | (Pre-deploy review) Delete Client erases the client's whole history | High | Valid, and older than this review. The database deletes a client's transactions, items and payments with the client (`FK_TRANSACTIONS_CUSTOMER` is `ON DELETE CASCADE`), behind one plain "Are you sure?": no reason asked for sold items, their sale tickets not voided, the client not logged, ID photos left behind. Fix: Delete Client refuses while the client has any transaction (pawn, purchase or layaway) and says to delete those first, which goes through Delete Transaction's reason and ticket voids. A client with none is deleted after a confirm, with their ID photos (customer-ID type only). Done 2026-12-07, not committed. 27.1–27.4 passed 2026-12-07 on the Perez copy, checked in the database: the test clients (10420–10423) are gone; 27.3's ID photo (image 5755) is gone from IMAGES_DATA and from the image folder; 27.4's client was refused while pawn 41208 existed, then the pawn was deleted (logged in TRANSACTIONS_DELETED with its item, no payments left) and the client deleted | Tested |
+| 28 | (Pre-deploy review) A purchased item can be sold the same day | Question | A purchase's items are saved For Sale, "not classified" until Change Status (For Sale / Scrap), and every sale screen only checks For Sale and not sold, so there is no waiting period. The user: purchases, like pawns, usually have a waiting period, but first ask the store how it really works. Data: the Perez copy has 7,691 unsold, never-classified purchase items (2010–2026), and 58 purchase items were sold without being classified; AJ has none. Nothing changed | Later |
+| 29 | (Pre-deploy review) Layaway: editing or deleting an older payment leaves wrong balances | Medium | Valid, and older than this review. Saving a layaway payment put the layaway's current balance on that payment, so an edited older payment showed today's balance, and the payments after it kept their old balances (on screen and on a reprinted receipt). Deleting one recalculated only the layaway, and not in one database transaction with the delete. Fix: as item 2 did for pawns, `TDM.RecalcLayawayPBalance` now rebuilds every payment's balance from all the payments (date order, then entry order) and the layaway's; run after a layaway payment is saved, deleted (now in one transaction with the delete) and when the layaway's amount is edited. Done 2026-12-07, not committed. 29.1 and 29.2 passed 2026-12-07 on the Perez copy, layaway 5 ($321.00 with tax): payments 150 / 100 / 80 gave 171 / 71 / (9); payment No 1 edited to 120 gave 201 / 101 / 21 and the layaway 21, checked in the database. 29.3 passed (the receipt showed those balances). 29.4 passed (No 2 deleted). 29.5 and 29.6 then done on the same layaway, checked in the database: amount 400.00 (total $428.00) gave 308 / 228 on the two payments, a payment of exactly 228.00 closed it (balance 0, close reason 5, the item's sold date set) | Tested |
+| 30 | (Pre-deploy review) After a failed save, a half-saved record could be saved later on its own | Medium (rare) | Valid, and older than this review. When reopening, cancelling or closing a layaway, or saving a layaway or pawn payment, failed part-way, the database was rolled back but the screen's records were left half-edited, or showing as saved what had been undone. The next click on another row could then save the half-edited record by itself, outside any transaction. Also: the layaway payment screen, closed with the title-bar X, left the typed payment pending in the same way. Fix: `TDM.ReloadAfterRollback` cancels what is pending and reloads the ticket after a rollback; the payment screens and the layaway screen keep what was typed when the record itself was not saved (to correct and Save again), and otherwise say "was not saved" and close; the layaway payment screen cancels on close. Done 2026-12-07, not committed. 30.1 passed 2026-12-07 on the Perez copy (layaway 5, re-opened first: status back to A, the item's sold date cleared; the 25.00 typed and closed with X was not saved, checked in the database). 30.2 and 30.3 passed 2026-12-07 (test trigger ZZ_TEST_FAIL_TRAN on layaway 5's record, removed after): both showed the error; the database unchanged (3 payments, balance 0, still active, the item not sold). 30.4 and 30.5 passed 2026-12-07 (test triggers on new payments of layaway 5 and on pawn 41206's record, removed after): both showed the error; no payment saved on either, pawn 41206 still $2,500.00, checked in the database | Tested |
+| 31 | (Pre-deploy review) A failed pawn save could save the pawn anyway | Medium (rare) | Valid, and older than this review. After a failed save the pawn screen rolled back and then refreshed the pawn, and that refresh saved it again, outside the transaction (without its items), or failed on a pawn that the rollback had removed. Fix: no refresh. A pawn not saved stays on screen to correct and Save again; one saved and then undone (a later step failed) is reloaded, with "The pawn was not saved", and the screen closes. Done 2026-12-07, not committed. 31.1 passed 2026-12-07 on pawn 41206 (test trigger on its payments' updates, removed after, with the test exception): loan changed to 3,000.00 gave "The pawn was not saved: ... ZZ_TEST_FAIL ... Please enter it again.", the screen closed; the database still $2,500.00, balance $2,480.00, its payment unchanged. 31.2 passed 2026-12-07: the new pawn made for 27.4 (ticket 41208, $1,000.00) saved normally, checked in the database | Tested |
+| 32 | (Pre-deploy review) A pawn payment of $0 or less is accepted | Low | Valid. The layaway payment screen already refused it. Fix: the pawn payment screen refuses an amount of $0 or less, and a negative interest or principal (a negative interest let the principal be more than the amount). Done 2026-12-07, not committed. 32.1 and 32.3 passed 2026-12-07 on pawn 41206 (one payment saved: 20.00 principal, balance $2,480.00, checked in the database). 32.2 found an older fault (since item 20, 3.37.8.0): typing a negative interest made the past-due check see $20.00 unpaid when nothing was past due ($0.00 less -20.00), so leaving Principal zeroed it with "$0.00 of interest is past due ... Put at least $0.00 in Interest". Fixed: `PastDueUnpaid` counts a negative interest as none paid, so with nothing past due there is no message and Save gives the negative-amount message. 32.2 passed on the 17:29 build (Interest ($20.00), Principal $120.00 kept, Save: "Interest and principal cannot be negative.") | Tested |
+| 33 | (Pre-deploy review) A pawn amount of 0 gives a division-by-zero error | Low | Valid. A new pawn with 0 typed in the amount, then Tab, showed a floating-point error (the $5 minimum interest is turned into a rate by dividing by the amount); "..." > the rate from the interest did the same. Fix: no amount, no interest; the rate menu does nothing without an amount. Checked while here (the user's rule): a pawn redeemed the next day, or the same day, costs the principal plus the first period's whole interest, with either period setting; 3 cases added to `RunPawnPeriodTests.ps1` (885,720 checks pass). Done 2026-12-07, not committed. 33.4 passed 2026-12-07 on pawn 41206 (made today, $20.00 principal paid): "Interest Required to Redeem Today: $250.00", so redeem = $2,480.00 + $250.00. 33.1–33.3 passed 2026-12-07 | Tested |
+| 34 | (Pre-deploy review) Wording | Low | The layaway screen said "Please enter purchase amount." in a plain Windows box; Close Layaway said "This Layaway is already close.". Fix: "Please enter the layaway amount." / "Please enter the purchase amount." / "This layaway is already closed.", in PawnPro's own dialogs, also the layaway payment screen's two messages. Done 2026-12-07, not committed. 34.1–34.3 passed 2026-12-07 | Tested |
+| 35 | (Pre-deploy review) A closed pawn accepts payments | Medium | Valid, and older than this review. A closed layaway refused payment changes ("Re-open the layaway first"), but a closed pawn (redeemed, defaulted or voided) let the clerk add, edit and delete payments, changing the balance the close had already settled. The user decided 2026-12-07: a closed pawn refuses them. Fix: the Clients screen's payment Add, Edit (also a double-click on a payment) and Delete refuse on a closed pawn: "This pawn is closed, so its payments cannot be added or changed. Reactivate the pawn first." (or "... deleted ..."). The closed layaway's two messages now use PawnPro's dialog too. Done 2026-12-07, not committed. 35.1–35.5 passed 2026-12-07 on the Perez copy (AARON MONTALVO: pawn 41207 redeemed, pawn 41206 active, layaway 3 closed) | Tested |
+| 36 | (User request) Layaway numbers start at 5000, with random gaps | Low | The user asked 2026-12-07 for layaway numbers to work like sale tickets (4000 + a random 1-9 per sale): they counted 1, 2, 3, ..., so two receipts showed how many layaways the store had made. New layaways now start after 4999 (the first is 5000-5008) and each adds a random 1-9; older layaways keep their numbers (stores: Perez 1-5, AJ 1-5, the rest none). Pawn and purchase numbers unchanged (+1). The number shown on the new layaway screen is the one saved, unless another PC saved a layaway at or past it meanwhile (then the next one, with the existing "Saved as ticket ..." message); a typed number works as before. No schema change: the counter (TABLE_KEYS LayawayTicketNo) is moved up by the code. Done 2026-12-07, not committed. 36.1-36.4 passed 2026-12-07 on the Perez copy (the user's IDE build): layaways 5000 and 5006 (TRANSACTION_NO 41957, 41958), the next pawn 41209; 36.5 found item 37, then passed with it 2026-12-07: both deleted, the counter stays at 5006, so the next layaway is above it | Tested |
+| 37 | (Found in 36.5) The Layaway tab's Delete button did nothing | Low | Valid, and older than this review: the button was never connected to any code (nor in the old ASA version). Fix: it runs Delete Transaction, as on the Pawn and Purchase tabs. A layaway's items are its own rows (typed on the layaway, not taken from stock), so they and its payments go with it, and the database logs the deletion; a paid-off layaway counts as sold, so a reason is asked. Done 2026-12-07, not committed. 37.1-37.3 passed 2026-12-07 on the Perez copy (EXE 18:08): layaways 5000 and 5006 deleted with their items, both logged in TRANSACTIONS_DELETED; layaways 1-5 untouched | Tested |
 
 ## Item 3 fix (agreed 2026-12-04)
 
@@ -156,6 +167,18 @@ Done 2026-12-04 in `EnterPayment.pas`: the split (also the Split Payment button)
 - While sending, the grid takes no clicks (a click on another row would move the row the result is written to), and View Sent Tickets and Notify that no Transactions are greyed out (they open other screens).
 - At the user's request: while sending, the Close button shows the Cancel icon (red), not the exit door; back to the door when the send ends.
 
+## Pre-deploy review fixes (added 2026-12-07)
+
+After all 26 items were tested and committed (65803c7), the user asked for a full review of the application, process by process, before deploying. Findings 27–34 above; the user agreed to fix all but 28, which waits for the store. No schema change. Version **3.37.8.1** (a fix on top of 3.37.8.0).
+
+- **27, Delete Client** (`SearchClient.pas`, `btnClientDeleteClick`): counts the client's transactions first. Their ID photos are deleted through the image storage in use (`DeleteImageProc`: the file in FILE mode, the row in DATABASE mode), then their rows, in one database transaction with the client.
+- **29, layaway balances** (`PawnDM.pas`, `RecalcLayawayPBalance`): rebuilt from all the payments, like `RebuildPawnBalances` for pawns. Called by the layaway payment screen (instead of copying that payment's balance to the layaway), by Delete payment on the Layaway tab (now in one transaction with the delete, like pawns), and by the layaway screen when an existing layaway is saved.
+- **30, 31, half-saved records** (`TDM.ReloadAfterRollback`; `EnterTransactions`, `EnterPayment`, `PaymentLayaway`, `EnterLayaway`; the reopen / cancel / close layaway routines in `PawnDM`). The rule on every save: if the record's own Post failed, it is still on screen as typed (Save again, or Cancel); if it was posted and a later step failed, the rollback undid it, so the ticket is reloaded from the database, the message says it was not saved, and the screen closes. A routine called inside a caller's transaction leaves the reload to the caller.
+- **32, 33, 34**: checks and wording only.
+- **35, closed pawn payments** (`SearchClient.pas`, `IsClosedPawnSelected`): checked in `AddEditPayments` (Add, Edit, double-click) and `btnPayDeleteClick`, next to the existing closed-layaway check. Purchases are not affected (they stay active). Redeeming is unchanged: the payment is entered while the pawn is active, then the pawn is closed.
+- **36, layaway numbers** (`PawnGlobal.pas` `LayawayTicketStartAfter` = 4999 / `LayawayTicketMaxStep` = 9; `PawnDM.pas` `NextTicketNoSQL`, `GetNextTicketNo`, `TakeNextTicketNo`): the new-layaway screen draws the number when it opens (`MAXVALUE(LAST_KEY, 4999) + 1..9`); at Save, `TakeNextTicketNo(Key, Wanted)` claims that number when the counter is still below it and it is unused, otherwise steps again. Pawns pass their shown number too, which is what +1 gave anyway.
+- **37, layaway Delete** (`SearchClient.dfm`): `btnDeleteLayaway.OnClick = btnTranDeleteClick`.
+
 ## Small fixes found during testing (2026-12-05)
 
 - Late payments report (Report01): the title said "Pawns with Payments 1 **Months** Late"; it now says "1 Month Late" (2 and up unchanged). `Report01.pas`, seen in test 3.12.
@@ -168,7 +191,7 @@ Done 2026-12-04 in `EnterPayment.pas`: the split (also the Split Payment button)
 
 Use a test database, not a store's. Write down what you see next to each step.
 
-**Build under test: 3.37.8.0** (built 2026-12-04, all agreed fixes: 1–5, 7–10, 12, 14, 15, 17–19; rebuilt 2026-12-05 with items 20–24, and 2026-12-07 with items 25, 26 and the small fixes, same version; last build 2026-12-07 12:54, msbuild + UPX, Check-Version passed). Its first start on each test copy brings the database to schema version 18 (test 5.9).
+**Build under test: 3.37.8.0** (built 2026-12-04, all agreed fixes: 1–5, 7–10, 12, 14, 15, 17–19; rebuilt 2026-12-05 with items 20–24, and 2026-12-07 with items 25, 26 and the small fixes, same version; last build 2026-12-07 12:54, msbuild + UPX, Check-Version passed). **3.37.8.1** (built 2026-12-07 14:41, rebuilt 17:29 with the 32.2 fix and 17:47 with item 35, same version, msbuild + UPX, Check-Version passed) adds the pre-deploy review fixes, items 27 and 29–37 (rebuilt 18:08 with 36 and 37, msbuild + UPX, Check-Version passed). Its first start on each test copy brings the database to schema version 18 (test 5.9).
 
 ### Item 1: deleting an item keeps the customer's ID photo
 
@@ -577,3 +600,97 @@ On the EXE built 2026-12-07 11:42 (Perez copy, sandbox); 12:54 has it too.
 | 26.2 | Test 8.6: 41206 (Photos pending (3)), Submit, press Cancel right away | Stops between photos, no hang: "Cancelled after 1 of 1 ... 0 accepted, 1 failed"; the row: **Failed**, "Ticket already sent — n image(s) sent, m failed", n + m = 3 |
 | 26.3 | After the run | The button reads Close again, with the exit door icon; the grid and the buttons work as before |
 | 26.4 | Tick 3 or more tickets, Submit, Cancel while one is going | Stops after the ticket being sent: "Cancelled after k of n"; the tickets after it have no result |
+
+### Items 27–37: pre-deploy review fixes
+
+On 3.37.8.1, Perez copy. Some steps make a save fail on purpose: when you get there, tell me the ticket and I add a test trigger to the test copy that makes that one ticket's step fail, and I remove it after (each such step says which).
+
+**Item 27, Delete Client**
+
+| Step | Do | Expected |
+|---|---|---|
+| 27.1 | Select a client with tickets (e.g. HADASA VEITIA), Delete Client | "This client has N transaction(s), so the client cannot be deleted ..."; nothing deleted |
+| 27.2 | Add a test client, Delete Client, answer No | Nothing happens |
+| 27.3 | Same client: Customer Pictures, take an ID photo. Delete Client, Yes | The client is gone. I check: no ID photo row left for that client, and the photo file is gone from the image folder |
+| 27.4 | Make a pawn for a new test client, then Delete Client | Refused, as 27.1. Delete the pawn (Delete Transaction), then Delete Client: deleted |
+
+**Item 29, layaway balances.** A new layaway for a test client, $300.00 (total with tax = T), with an item.
+
+| Step | Do | Expected |
+|---|---|---|
+| 29.1 | Pay 50.00, then 50.00, then 50.00 | P. Balance on the payments: T − 50, T − 100, T − 150; the layaway: T − 150 (as before) |
+| 29.2 | Edit the **first** payment, No 1 (the **bottom** row: the grid lists the newest first) to 80.00 | Payments: T − 80, T − 130, T − 180; the layaway T − 180 (before: the first showed T − 180, the others unchanged). Editing the newest payment proves nothing: its balance was always right |
+| 29.3 | Print Payment Receipt | On a layaway this prints the whole layaway receipt, not one payment's. Letter: every payment with its own balance (T − 80, T − 130, T − 180) and the balance T − 180. 80 mm: the payments' amounts, Total paid and the balance |
+| 29.4 | Delete the second payment | Payments: T − 80, T − 130; the layaway T − 130 |
+| 29.5 | Edit the layaway: amount 400.00, Save | Every payment's balance and the layaway's go up by the new total less T |
+| 29.6 | Pay exactly the balance | "Layaway Paid in Full"; Close & Release: closed, balance $0.00, as before |
+
+**Item 30, half-saved records**
+
+| Step | Do | Expected |
+|---|---|---|
+| 30.1 | Layaway: Add payment, type 25.00, close the screen with the title-bar **X**. Click another layaway, then back | No new payment (before, it could be saved by itself) |
+| 30.2 | *Trigger: updates of this layaway fail.* Add a payment of 10.00, Save | "The payment was not saved: ... Please enter it again."; the screen closes; no new payment, the balance unchanged (I check the database too) |
+| 30.3 | Same trigger: Close Layaway, pay off the balance | An error; the layaway still open with its balance; no payoff payment (I check). I remove the trigger |
+| 30.4 | *Trigger: new payments of this layaway fail.* Add a payment of 10.00, Save | An error, but the screen stays open with 10.00 in it; Cancel: no payment. I remove the trigger |
+| 30.5 | *Trigger: updates of this pawn fail.* Pawn payment of 10.00, Save | "The payment was not saved: ..."; the screen closes; no new payment (I check). I remove the trigger |
+
+**Item 31, pawn save**
+
+| Step | Do | Expected |
+|---|---|---|
+| 31.1 | *Trigger: payment updates of this pawn fail* (a pawn with payments). Edit the pawn, change the loan amount, Save | "The pawn was not saved: ... Please enter it again."; the screen closes; the pawn shows its old amount (I check the database). I remove the trigger |
+| 31.2 | New pawn as usual, Save | Saved as before |
+
+**Item 32, pawn payment amount**
+
+| Step | Do | Expected |
+|---|---|---|
+| 32.1 | Pawn payment: Amount 0.00, Save | "Please enter the amount paid."; nothing saved |
+| 32.2 | Amount 100.00, Interest −20.00, Principal 120.00, Save | "Interest and principal cannot be negative."; nothing saved |
+| 32.3 | A normal payment | Saved as before |
+
+**Item 33, pawn amount 0, and the next-day redeem**
+
+| Step | Do | Expected |
+|---|---|---|
+| 33.1 | New pawn: type 0 in the amount, Tab | No error; the interest box 0.00 |
+| 33.2 | Still 0: "..." > the rate from the interest | No error, nothing changes |
+| 33.3 | Type 100.00, Tab | The interest as before (e.g. $10.00 at 10%). Cancel |
+| 33.4 | A pawn made yesterday, $100 at 10%: Payments > Add | Redeem: $110.00 (principal + the first period's interest) |
+
+**Item 34, wording**
+
+| Step | Do | Expected |
+|---|---|---|
+| 34.1 | New layaway, no amount, Save | "Please enter the layaway amount." in PawnPro's dialog |
+| 34.2 | New purchase, no amount, Save | "Please enter the purchase amount." |
+| 34.3 | A closed layaway: Close Layaway | "This layaway is already closed." |
+
+**Item 35, closed pawn payments**
+
+| Step | Do | Expected |
+|---|---|---|
+| 35.1 | Client AARON MONTALVO, pawn 41207 (redeemed, one payment): Payments > Add | "This pawn is closed, so its payments cannot be added or changed. Reactivate the pawn first."; no payment screen |
+| 35.2 | Same pawn: select a payment, Edit; then double-click it | The same message both times |
+| 35.3 | Same pawn: select a payment, Delete | "This pawn is closed, so its payments cannot be deleted. Reactivate the pawn first."; the payment is still there |
+| 35.4 | An active pawn (e.g. 41206): Payments > Add, then Cancel | The payment screen opens as before |
+| 35.5 | Same client, Layaway tab, layaway 3 (closed): Payments > Add | "Payments cannot be added or modified on an inactive layaway. Re-open the layaway first." in PawnPro's dialog (was a plain Windows box) |
+
+**Item 36, layaway numbers**
+
+| Step | Do | Expected |
+|---|---|---|
+| 36.1 | Any client, Layaway tab: New layaway | The ticket number box shows a number from 5000 to 5008 (not 6). Write it down |
+| 36.2 | Type an amount, Save; when the item selection opens, close it without adding any | Saved with the number shown, no "Saved as ticket ..." message; layaways 1-5 keep their numbers |
+| 36.3 | New layaway again, Save, no items | A number 1 to 9 higher than 36.1's, the one shown |
+| 36.4 | Pawn tab: New pawn, look at the ticket number, then Cancel | 41209, as before (last + 1) |
+| 36.5 | Delete the two test layaways, 5000 and 5006 (Layaway tab, Delete; see item 37) | Deleted. Their numbers are not given again |
+
+**Item 37, layaway Delete**
+
+| Step | Do | Expected |
+|---|---|---|
+| 37.1 | AARON MONTALVO, Layaway tab: layaway 5000, Delete, answer No | Nothing deleted |
+| 37.2 | Same, Delete, Yes | Layaway 5000 and its item are gone; I check the deleted-records log |
+| 37.3 | Layaway 5006: Delete, Yes | Gone too (this is 36.5) |

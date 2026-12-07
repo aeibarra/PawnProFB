@@ -1161,6 +1161,7 @@ object frmClients: TfrmClients
             Images = DM.vilMain24
             Spacing = 0
             TabOrder = 3
+            OnClick = btnTranDeleteClick
           end
           object btnCloseLayaway: TBitBtn
             Left = 283
