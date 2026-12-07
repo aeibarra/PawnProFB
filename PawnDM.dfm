@@ -8242,6 +8242,7 @@ object DM: TDM
     end
   end
   object qryTransactions: TFDQuery
+    BeforeOpen = qryTransactionsBeforeOpen
     AfterPost = qryTransactionsAfterScroll
     AfterScroll = qryTransactionsAfterScroll
     OnCalcFields = qryTransactionsCalcFields
@@ -8298,12 +8299,6 @@ object DM: TDM
       FieldName = 'cAnnualPercRate'
       Calculated = True
     end
-    object qryTransactionscPawnNextMinPayment: TWideStringField
-      FieldKind = fkCalculated
-      FieldName = 'cPawnNextMinPayment'
-      Size = 126
-      Calculated = True
-    end
     object qryTransactionscTranTotalInterestAtMaturity: TCurrencyField
       FieldKind = fkCalculated
       FieldName = 'cTranTotalInterestAtMaturity'
@@ -8317,6 +8312,11 @@ object DM: TDM
     object qryTransactionscTotalSalesAmount: TCurrencyField
       FieldKind = fkCalculated
       FieldName = 'cTotalSalesAmount'
+      Calculated = True
+    end
+    object qryTransactionscInterestToRedeem: TCurrencyField
+      FieldKind = fkCalculated
+      FieldName = 'cInterestToRedeem'
       Calculated = True
     end
     object qryTransactionsTRANSACTION_NO: TIntegerField

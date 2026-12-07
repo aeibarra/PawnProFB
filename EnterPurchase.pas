@@ -29,7 +29,7 @@ type
     procedure btnCancelClick(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
   private
-    { Private declarations }
+    FSuggestedTicketNo: integer;  // the number a new purchase showed
   public
     { Public declarations }
     NewRow: boolean;
@@ -50,7 +50,8 @@ begin
     begin
       DM.qryTransactions.Append;
       DM.qryTransactionsTRAN_TYPE.AsString := 'U';
-      DM.qryTransactionsTRAN_TICKET_NO.AsInteger := DM.GetNextTicketNo(PawnTicketNo);
+      FSuggestedTicketNo := DM.GetNextTicketNo(PawnTicketNo);
+      DM.qryTransactionsTRAN_TICKET_NO.AsInteger := FSuggestedTicketNo;
       DM.qryTransactionsTRAN_MATURITY.AsDateTime := IncMonth(Date, 1);
       DM.qryTransactionsTRAN_INTEREST.AsFloat := 0.0;
     end
@@ -65,6 +66,8 @@ end;
 procedure TfrmEnterPurchase.btnSaveClick(Sender: TObject);
 var
   DateMsg: string;
+  StartedFBTrans, AutoNo: Boolean;
+  TicketMsg: string;
 begin
   // A wrong date decides which day this reaches law enforcement, and
   // LeadsOnline refuse anything outside their retention window -- so a mistyped
@@ -87,14 +90,54 @@ begin
       exit;
     end;
 
-  if NewRow then
-    begin
-      DM.UpdateLastTicketNo(PawnTicketNo, DM.qryTransactionsTRAN_TICKET_NO.AsInteger);
-    end;
+  // Ticket number taken inside the save (pawns and purchases share the
+  // counter): see TDM.AssignNewTicketNo.
+  TicketMsg := '';
+  StartedFBTrans := False;
+  if not DM.ConnFB.InTransaction then
+  begin
+    DM.ConnFB.StartTransaction;
+    StartedFBTrans := True;
+  end;
+  try
+    if NewRow then
+      begin
+        AutoNo := (Trim(DM.qryTransactionsTRAN_TICKET_NO.AsString) = '') or
+                  (Trim(DM.qryTransactionsTRAN_TICKET_NO.AsString) = IntToStr(FSuggestedTicketNo));
+        if not DM.AssignNewTicketNo(PawnTicketNo, FSuggestedTicketNo, TicketMsg) then
+          begin
+            if StartedFBTrans and DM.ConnFB.InTransaction then
+              DM.ConnFB.Rollback;
+            PawnWarn(TicketMsg);
+            edTicketNo.SetFocus;
+            exit;
+          end;
+        if AutoNo then
+          FSuggestedTicketNo := DM.qryTransactionsTRAN_TICKET_NO.AsInteger;
+      end
+    else if not DM.TicketNoChangeAllowed(PawnTicketNo, TicketMsg) then
+      begin
+        if StartedFBTrans and DM.ConnFB.InTransaction then
+          DM.ConnFB.Rollback;
+        PawnWarn(TicketMsg);
+        edTicketNo.SetFocus;
+        exit;
+      end;
 
-  DM.qryTransactionsTRAN_TIME.AsDateTime := Time;
+    DM.qryTransactionsTRAN_TIME.AsDateTime := Time;
 
-  DM.qryTransactions.Post;
+    DM.qryTransactions.Post;
+
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Commit;
+  except
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Rollback;
+    raise;
+  end;
+
+  if NewRow and (TicketMsg <> '') then
+    PawnInfo(TicketMsg, 'Purchase', Self);
   ModalResult := mrOk;
 end;
 

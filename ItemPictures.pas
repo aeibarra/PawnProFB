@@ -76,12 +76,55 @@ type
 var
   frmItemPictures: TfrmItemPictures;
 
+{ True when pictures can be kept: always in DATABASE mode, in FILE mode only
+  with an image folder set. }
+function ItemPicturesAvailable: boolean;
+
+{ Item Pictures for one item, from a screen that doesn't list it by ticket
+  (Items, Receive Stock). True when a picture was taken. }
+function ShowItemPicturesForItem(AOwner: TComponent; InvItemNo: integer): boolean;
+
 implementation
 
 {$R *.dfm}
 
 uses PawnDM, CapturePicFromCamera, PawnGlobal, uImageMaintenanceGate,
   uPawnDialogs;
+
+function ItemPicturesAvailable: boolean;
+begin
+  Result := (ImageStorageMode <> ImageStorageMode_File) or (Trim(ImagesStoragePath) <> '');
+end;
+
+{ An item on a ticket names new pictures after the ticket and its place on it,
+  as the client screen does; one with no ticket (received stock) after the
+  item (see qryItemImagesNewRecord). }
+function ShowItemPicturesForItem(AOwner: TComponent; InvItemNo: integer): boolean;
+var
+  PicForm: TfrmItemPictures;
+  TranNo: Variant;
+begin
+  PicForm := TfrmItemPictures.Create(AOwner);
+  try
+    PicForm.ImageTypeNo := ImageType_ItemPicture;
+    PicForm.ImagRefToRowNo := InvItemNo;
+    TranNo := DM.ConnFB.ExecSQLScalar(
+      'SELECT TRANSACTION_NO FROM INVENTORY_ITEMS WHERE INV_ITEM_NO = :I', [InvItemNo]);
+    if not (VarIsNull(TranNo) or VarIsEmpty(TranNo)) then
+      begin
+        PicForm.TicketNo := VarToStr(DM.ConnFB.ExecSQLScalar(
+          'SELECT TRAN_TICKET_NO FROM TRANSACTIONS WHERE TRANSACTION_NO = :T', [TranNo]));
+        // Counted as the client screen lists a ticket's items: by item number.
+        PicForm.ItemCountInTran := DM.ConnFB.ExecSQLScalar(
+          'SELECT COUNT(*) FROM INVENTORY_ITEMS WHERE TRANSACTION_NO = :T AND INV_ITEM_NO <= :I',
+          [TranNo, InvItemNo]);
+      end;
+    PicForm.ShowModal;
+    Result := PicForm.PictureTaken;
+  finally
+    PicForm.Free;
+  end;
+end;
 
 const
   { Custom cursor slots for the PDF-viewer style pan hand. }
@@ -285,7 +328,13 @@ begin
       if CaptureForm.ShowModal = mrOk then
         begin
           qryItemImagesIMAGE_DESC.AsString := CaptureForm.ImageDesc;
-          qryItemImagesIMAGE_DATA.LoadFromFile(CaptureForm.SavePicFileName);
+          // FILE mode keeps the picture only on disk (SaveImageProc below). It
+          // used to go into the database too, so every picture was stored
+          // twice (beta review item 25); a retake also drops the old copy.
+          if ImageStorageMode = ImageStorageMode_File then
+            qryItemImagesIMAGE_DATA.Clear
+          else
+            qryItemImagesIMAGE_DATA.LoadFromFile(CaptureForm.SavePicFileName);
           qryItemImages.Post;
           PictureTaken := true;
 
@@ -358,6 +407,9 @@ begin
   qryItemImagesIMAG_REF_TO_ROW_NO.AsInteger := ImagRefToRowNo;
   if ImageTypeNo = ImageType_CustomerID then
     qryItemImagesIMAGE_DESC.AsString := Format('CUST_%.6d_%.2d', [ImagRefToRowNo, GetRecNo(qryItemImages.RecordCount+1)])
+  else if Trim(TicketNo) = '' then
+    // An item with no ticket (received stock, from the Items screen).
+    qryItemImagesIMAGE_DESC.AsString := Format('ITEM_%.6d_%.2d', [ImagRefToRowNo, GetRecNo(qryItemImages.RecordCount+1)])
   else
     qryItemImagesIMAGE_DESC.AsString := Format('%s_%.2d_%.2d', [trim(TicketNo), ItemCountInTran, GetRecNo(qryItemImages.RecordCount+1)]);
 

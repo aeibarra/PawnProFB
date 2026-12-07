@@ -32,6 +32,7 @@ type
     procedure edAmountKeyPress(Sender: TObject; var Key: Char);
     procedure edAmountExit(Sender: TObject);
   private
+    FSuggestedTicketNo: integer;  // the number a new layaway showed
     procedure CalculateSalesTaxAndTotalAmount;
     { Private declarations }
   public
@@ -48,8 +49,12 @@ implementation
 uses PawnDM, PawnGlobal, uPawnDialogs;
 
 procedure TfrmEnterLayaway.CalculateSalesTaxAndTotalAmount;
+var
+  Tax, Total: Currency;
 begin
-  DM.qryTransactionsTRAN_SALES_TAX.AsCurrency := DM.qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency * (DM.qryStoreSALES_TAX_PERC.AsCurrency / 100);
+  // Rounded to cents, as Sell Items does ($19.99 at 7% = $1.40, not $1.3993).
+  CalcTaxAndTotal(DM.qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency, DM.qryStoreSALES_TAX_PERC.AsCurrency, Tax, Total);
+  DM.qryTransactionsTRAN_SALES_TAX.AsCurrency := Tax;
 end;
 
 procedure TfrmEnterLayaway.btnCancelClick(Sender: TObject);
@@ -61,6 +66,8 @@ procedure TfrmEnterLayaway.btnSaveClick(Sender: TObject);
 var
   DateMsg: string;
   TotalPaid: Currency;
+  StartedFBTrans, AutoNo: Boolean;
+  TicketMsg: string;
 begin
   // A wrong date decides which day this reaches law enforcement, and
   // LeadsOnline refuse anything outside their retention window -- so a mistyped
@@ -91,11 +98,51 @@ begin
     TotalPaid := DM.GetTotalPaid;
   DM.qryTransactionsPRINC_BALANCE.AsCurrency := DM.qryTransactionscTotalSalesAmount.AsCurrency - TotalPaid;
 
-  if NewRow then
-    DM.UpdateLastTicketNo(LayawayTicketNo, DM.qryTransactionsTRAN_TICKET_NO.AsInteger);
+  // Ticket number taken inside the save: see TDM.AssignNewTicketNo.
+  TicketMsg := '';
+  StartedFBTrans := False;
+  if not DM.ConnFB.InTransaction then
+  begin
+    DM.ConnFB.StartTransaction;
+    StartedFBTrans := True;
+  end;
+  try
+    if NewRow then
+      begin
+        AutoNo := (Trim(DM.qryTransactionsTRAN_TICKET_NO.AsString) = '') or
+                  (Trim(DM.qryTransactionsTRAN_TICKET_NO.AsString) = IntToStr(FSuggestedTicketNo));
+        if not DM.AssignNewTicketNo(LayawayTicketNo, FSuggestedTicketNo, TicketMsg) then
+          begin
+            if StartedFBTrans and DM.ConnFB.InTransaction then
+              DM.ConnFB.Rollback;
+            PawnWarn(TicketMsg);
+            edTicketNo.SetFocus;
+            exit;
+          end;
+        if AutoNo then
+          FSuggestedTicketNo := DM.qryTransactionsTRAN_TICKET_NO.AsInteger;
+      end
+    else if not DM.TicketNoChangeAllowed(LayawayTicketNo, TicketMsg) then
+      begin
+        if StartedFBTrans and DM.ConnFB.InTransaction then
+          DM.ConnFB.Rollback;
+        PawnWarn(TicketMsg);
+        edTicketNo.SetFocus;
+        exit;
+      end;
 
-  DM.qryTransactions.Post;
+    DM.qryTransactions.Post;
 
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Commit;
+  except
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Rollback;
+    raise;
+  end;
+
+  if NewRow and (TicketMsg <> '') then
+    PawnInfo(TicketMsg, 'Layaway', Self);
   ModalResult := mrOk;
 
 end;
@@ -132,7 +179,8 @@ begin
     begin
       DM.qryTransactions.Append;
       DM.qryTransactionsTRAN_TYPE.AsString := TranLayaway; //Lawaway
-      DM.qryTransactionsTRAN_TICKET_NO.AsInteger := DM.GetNextTicketNo(LayawayTicketNo);
+      FSuggestedTicketNo := DM.GetNextTicketNo(LayawayTicketNo);
+      DM.qryTransactionsTRAN_TICKET_NO.AsInteger := FSuggestedTicketNo;
       DM.qryTransactionsTRAN_MATURITY.AsDateTime := IncMonth(Date, 1);
       DM.qryTransactionsTRAN_INTEREST.AsFloat := 0.0;
     end

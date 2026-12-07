@@ -138,7 +138,7 @@ object frmEnterTransaction: TfrmEnterTransaction
       Top = 73
       Width = 111
       Height = 20
-      Caption = 'Insterest Balance'
+      Caption = 'Interest Balance'
     end
     object btnGetPawnAddingAllItemCost: TRzToolButton
       Left = 137

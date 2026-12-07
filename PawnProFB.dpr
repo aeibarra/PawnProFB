@@ -95,6 +95,7 @@ uses
   ReportsDM in 'ReportsDM.pas' {DMReports: TDataModule},
   uPrinting in 'uPrinting.pas',
   uReceiptReport in 'uReceiptReport.pas',
+  uPawnPeriods in 'uPawnPeriods.pas',
   uPawnIniDefaults in 'uPawnIniDefaults.pas',
   PaymentLayaway in 'PaymentLayaway.pas' {frmPaymentLayaway},
   EnterLayaway in 'EnterLayaway.pas' {frmEnterLayaway},

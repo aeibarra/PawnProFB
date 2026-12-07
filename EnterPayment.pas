@@ -46,6 +46,11 @@ type
     InterestOwedToday: Currency;
     NextPaymentDate: TDatetime;
     InterestDueAtNext: Currency;
+    function BalanceBeforePayment: Currency;
+    function InterestToRedeem: Currency;
+    procedure SetInterestBalance;
+    function PastDueUnpaid: Currency;
+    function PastDueText(const AWhatNow: string): string;
   public
     { Public declarations }
     NewRow: boolean;
@@ -60,7 +65,7 @@ var
 
 implementation
 
-uses PawnDM, SearchClient;
+uses PawnDM, SearchClient, uPawnDialogs;
 
 {$R *.DFM}
 
@@ -178,14 +183,88 @@ begin
   ModalResult := mrCancel;
 end;
 
+function TfrmEnterPayment.BalanceBeforePayment: Currency;
+begin
+  // The pawn's principal now (RebuildPawnBalances keeps it right); never
+  // below 0, even on a pawn an old payment overpaid.
+  Result := DM.qryTransactionsPRINC_BALANCE.AsCurrency;
+  if Result < 0 then
+    Result := 0;
+end;
+
+function TfrmEnterPayment.InterestToRedeem: Currency;
+begin
+  // "Interest Required to Redeem Today"; prepaid interest (< 0) is not refunded.
+  Result := InterestBalanceAsOf;
+  if Result < 0 then
+    Result := 0;
+end;
+
+function TfrmEnterPayment.PastDueUnpaid: Currency;
+begin
+  // Interest past due that this payment's interest leaves unpaid.
+  Result := InterestOwedToday - DM.qryPaymentsPAY_INTEREST.AsCurrency;
+  if Result < 0 then
+    Result := 0;
+end;
+
+function TfrmEnterPayment.PastDueText(const AWhatNow: string): string;
+begin
+  Result := Format('%m of interest is past due, and this payment puts %m in interest.'#13#10 +
+                   'No principal can be paid until the interest past due is paid.'#13#10#13#10 +
+                   '%sPut at least %m in Interest, or press Split Payment.',
+                   [InterestOwedToday, DM.qryPaymentsPAY_INTEREST.AsCurrency, AWhatNow, InterestOwedToday]);
+end;
+
 procedure TfrmEnterPayment.btnSaveClick(Sender: TObject);
 var
   StartedFBTrans: Boolean;
+  Amount, Principal, Balance, RedeemAmount: Currency;
 begin
-  if DM.qryPaymentsPAY_AMOUNT.AsFloat <> (DM.qryPaymentsPAY_PRINCIPAL.AsFloat + DM.qryPaymentsPAY_INTEREST.AsFloat) then
+  // Alt+S saves without leaving the box being typed in: take what is on
+  // screen, so the checks below see it.
+  DM.qryPayments.UpdateRecord;
+
+  Amount := DM.qryPaymentsPAY_AMOUNT.AsCurrency;
+  Principal := DM.qryPaymentsPAY_PRINCIPAL.AsCurrency;
+
+  if Amount <> Principal + DM.qryPaymentsPAY_INTEREST.AsCurrency then
     begin
-      MessageDlg('(Amount apply to interest + Amount apply to principal) must be equal to pay amount.', mtInformation, [mbOk], 0);
+      PawnInfo('Interest + Principal must be equal to the Amount.', 'Payment', Self);
       exit;
+    end;
+
+  // A new payment can't pay more than redeeming costs, nor take the principal
+  // below 0 (editing an old payment works as before).
+  if NewRow then
+    begin
+      Balance := BalanceBeforePayment;
+      RedeemAmount := Balance + InterestToRedeem;
+      if Amount > RedeemAmount then
+        begin
+          PawnInfo(Format('%m is more than the %m needed to redeem this pawn (principal %m + interest %m).'#13#10 +
+                          'Please correct the amount.', [Amount, RedeemAmount, Balance, InterestToRedeem]),
+                   'Payment', Self);
+          edAmount.SetFocus;
+          exit;
+        end;
+      if Principal > Balance then
+        begin
+          PawnInfo(Format('The principal, %m, is more than the balance, %m: it would leave a negative balance.'#13#10 +
+                          'Please correct the principal.', [Principal, Balance]),
+                   'Payment', Self);
+          edPayPrinc.SetFocus;
+          exit;
+        end;
+      if (Principal > 0) and (PastDueUnpaid > 0) then
+        begin
+          PawnInfo(PastDueText(''), 'Payment', Self);
+          edPayInterest.SetFocus;
+          exit;
+        end;
+      // The Split button and a typed interest don't always pass through an
+      // exit handler: set it from what is being saved.
+      SetInterestBalance;
     end;
 
 {  if NewRow then
@@ -204,10 +283,9 @@ begin
   try
     DM.qryPayments.Post;
 
-    DM.qryTransactions.Edit;
-    DM.qryTransactionsPRINC_BALANCE.AsFloat := DM.qryPaymentsPRINC_BALANCE.AsFloat;
-    DM.qryTransactionsINTEREST_BALANCE.AsFloat := DM.qryPaymentsINTEREST_BALANCE.AsFloat;
-    DM.qryTransactions.Post;
+    // From all the payments, not this one: saving an older payment must not
+    // put its old balance back on the pawn.
+    DM.RebuildPawnBalances(DM.qryTransactionsTRANSACTION_NO.AsInteger);
 
     if StartedFBTrans and DM.ConnFB.InTransaction then
       DM.ConnFB.Commit;
@@ -253,34 +331,74 @@ begin
 end;
 
 procedure TfrmEnterPayment.btnSplitPaymentClick(Sender: TObject);
+var
+  Amount, PastDue, Interest, Principal, Rest: Currency;
 begin
-  if (DM.qryPaymentsPAY_AMOUNT.AsFloat - InterestOwedToday) > 0 then
-    begin
-      DM.qryPaymentsPAY_INTEREST.AsFloat := InterestOwedToday;
-      DM.qryPaymentsPAY_PRINCIPAL.AsFloat := DM.qryPaymentsPAY_AMOUNT.AsFloat - InterestOwedToday;
-    end
+  // 1) interest past due, 2) principal up to the balance, 3) the rest is
+  // interest -- so paying the redeem amount saves its interest as interest
+  // and leaves the balance at 0, never below. Anything above the redeem
+  // amount also lands in interest; Save refuses it.
+  Amount := DM.qryPaymentsPAY_AMOUNT.AsCurrency;
+  PastDue := InterestOwedToday;
+  if PastDue < 0 then
+    PastDue := 0;
+
+  if Amount <= PastDue then
+    Interest := Amount
   else
-    begin
-      DM.qryPaymentsPAY_INTEREST.AsFloat := DM.qryPaymentsPAY_AMOUNT.AsFloat;
-      DM.qryPaymentsPAY_PRINCIPAL.AsFloat := 0;
-    end;
+    Interest := PastDue;
+  Rest := Amount - Interest;
+
+  Principal := BalanceBeforePayment;
+  if Rest < Principal then
+    Principal := Rest;
+  if Principal < 0 then
+    Principal := 0;
+
+  Interest := Interest + (Rest - Principal);
+
+  DM.qryPaymentsPAY_INTEREST.AsCurrency := Interest;
+  DM.qryPaymentsPAY_PRINCIPAL.AsCurrency := Principal;
 end;
 
 procedure TfrmEnterPayment.edPayPrincExit(Sender: TObject);
+var
+  ShowWhy: Boolean;
 begin
   if NewRow then
     begin
-      if DM.qryPaymentsINTEREST_BALANCE.AsFloat > 0 then
-        DM.qryPaymentsPAY_PRINCIPAL.AsFloat := 0;
+      // No principal while interest past due is left unpaid. Say why when the
+      // clerk typed it (Sender = nil: called after the split, which never
+      // does it), unless they are leaving through Cancel or Split Payment
+      // (ActiveControl is already the control getting the focus; a message
+      // box now would swallow that button's click, and the split fixes it).
+      ShowWhy := False;
+      if PastDueUnpaid > 0 then
+        begin
+          ShowWhy := (DM.qryPaymentsPAY_PRINCIPAL.AsCurrency <> 0) and (Sender <> nil) and
+                     (ActiveControl <> btnCancel) and (ActiveControl <> btnSplitPayment);
+          DM.qryPaymentsPAY_PRINCIPAL.AsFloat := 0;
+        end;
 
       DM.qryPaymentsPRINC_BALANCE.AsFloat := DM.qryTransactionsPRINC_BALANCE.AsCurrency - DM.qryPaymentsPAY_PRINCIPAL.AsFloat;
+
+      if ShowWhy then
+        PawnInfo(PastDueText('Principal was set back to 0.00. '), 'Payment', Self);
     end;
+end;
+
+procedure TfrmEnterPayment.SetInterestBalance;
+begin
+  // I. Balance after this payment: the interest needed to redeem today less
+  // the interest paid (below 0 = interest paid ahead). Not the past due: that
+  // leaves the current period's interest out.
+  DM.qryPaymentsINTEREST_BALANCE.AsCurrency := InterestBalanceAsOf - DM.qryPaymentsPAY_INTEREST.AsCurrency;
 end;
 
 procedure TfrmEnterPayment.edPayInterestExit(Sender: TObject);
 begin
   if NewRow then
-    DM.qryPaymentsINTEREST_BALANCE.AsFloat := InterestOwedToday - DM.qryPaymentsPAY_INTEREST.AsFloat;
+    SetInterestBalance;
 end;
 
 end.

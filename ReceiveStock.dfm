@@ -263,6 +263,20 @@ object frmReceiveStock: TfrmReceiveStock
         TabOrder = 2
         OnClick = btnRemoveItemClick
       end
+      object btnItemPictures: TBitBtn
+        Left = 475
+        Top = 6
+        Width = 150
+        Height = 43
+        Hint = 'Take or view pictures of the selected item'
+        Caption = 'Item Pictures'
+        ImageIndex = 18
+        Images = DM.vilMain24
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 3
+        OnClick = btnItemPicturesClick
+      end
     end
     object dbgItems: TDBGrid
       AlignWithMargins = True

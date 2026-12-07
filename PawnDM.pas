@@ -12,7 +12,7 @@ uses
   FireDAC.Stan.Pool, FireDAC.Stan.Async, FireDAC.Phys, FireDAC.Phys.FB, FireDAC.DApt,
   FireDAC.Phys.FBDef, FireDAC.VCLUI.Wait, FireDAC.Comp.Client,
   FireDAC.Phys.IBBase, FireDAC.Stan.Param, FireDAC.DatS, FireDAC.DApt.Intf,
-  FireDAC.Comp.DataSet, FireDAC.Comp.UI, System.IOUtils;
+  FireDAC.Comp.DataSet, FireDAC.Comp.UI, System.IOUtils, System.Generics.Collections;
 
 type
   TBackupPhase = (bpStarting, bpDatabase, bpImages, bpLogging, bpDone);
@@ -33,6 +33,12 @@ type
     InvItemNo:   integer;
     Description: string;      // as shown on the sale (kept for the ticket)
     SalePrice:   Currency;    // pre-tax, before the whole-sale discount
+  end;
+
+  // A pawn's interest to redeem today, with the inputs it was worked out from.
+  TRedeemInterest = record
+    PawnDate: TDateTime;
+    Amount, Rate, Value: Currency;
   end;
 
   TDM = class(TDataModule)
@@ -94,10 +100,10 @@ type
     qryTransactionscPawnDefaultDate: TDateTimeField;
     qryTransactionscTAmountRedeemDefaultDate: TCurrencyField;
     qryTransactionscAnnualPercRate: TFloatField;
-    qryTransactionscPawnNextMinPayment: TWideStringField;
     qryTransactionscTranTotalInterestAtMaturity: TCurrencyField;
     qryTransactionscTranTotalAmountAtMaturity: TCurrencyField;
     qryTransactionscTotalSalesAmount: TCurrencyField;
+    qryTransactionscInterestToRedeem: TCurrencyField;
     qryStore: TFDQuery;
     qryStoreSTORE_NO: TWideStringField;
     qryStoreSTORE_NAME: TWideStringField;
@@ -230,9 +236,17 @@ type
       DisplayText: Boolean);
     procedure qryPaymentsAfterPost(DataSet: TDataSet);
     procedure qryTransactionsAfterScroll(DataSet: TDataSet);
+    procedure qryTransactionsBeforeOpen(DataSet: TDataSet);
   private
     FPendingFBPasswordForIni: string;
     FDeleteLegacyFBPasswordFromIni: Boolean;
+    FRedeemInterest: TDictionary<Integer, TRedeemInterest>;
+    FRedeemInterestDay: TDateTime;
+    FqryRedeemPayments: TFDQuery;
+    FStoneError: string;
+    procedure StonesUpdateError(ASender: TDataSet; AException: EFDException;
+      ARow: TFDDatSRow; ARequest: TFDUpdateRequest; var AAction: TFDErrorAction);
+    function InterestToRedeemToday(TransactionNo: integer; PawnDate: TDateTime; Amount, Rate: Currency): Currency;
     procedure CheckForMissingDBChanges;
     procedure PopulateWeightUnits;
     procedure LoadLookupMemTables;
@@ -298,6 +312,9 @@ type
     procedure GetJStyles(MemTable: TFDMemTable);
     procedure GetJTypes(MemTable: TFDMemTable);
     procedure AddStoneType(const AStoneType: string);
+    /// Writes an item screen's cached stone changes, all or none. False:
+    /// nothing was written, the changes stay pending, AError says why.
+    function SaveStoneChanges(AStones: TFDQuery; out AError: string): Boolean;
     procedure AddInventoryBrand(const ABrand: string);
     procedure RefreshInventoryCategories;
     procedure RefreshLookupMemTables;
@@ -340,15 +357,22 @@ type
     procedure GetInterestAndNextPaymentInfo(AsOfDate, PawnDate, LastPaymentDate: TDateTime; PawnAmount, InterestRate: Currency; qryPayments: TDataSet;
                                                 out InterestBalanceAsOf: Currency; out InterestOwedToday: Currency;
                                                 out NextPaymentDate: TDateTime; out InterestDueAtNext: Currency);
+    function GetPawnDueDate(TransactionNo: integer; AsOfDate: TDateTime): TDateTime;
+    procedure ForgetInterestToRedeem(TransactionNo: integer = 0);
     function GetPawnPaymentUserMessageAboutBalancesAndDueDate: string;
     procedure GetPawnPaymentBalancesAndDueDate(out InterestBalanceAsOf: Currency; out InterestOwedToday: Currency; out NextPaymentDate: TDateTime; out InterestDueAtNext: Currency);
     function GetNextTicketNo(TicketKey: string): integer;
     function GetTotalPaid: Currency;
     procedure RecalcLayawayPBalance;
+    procedure RebuildPawnBalances(TransactionNo: integer);
     procedure ReactivateLayway(TransactionNo: integer);
     procedure CancelLayaway(TransactionNo: integer);
     procedure LaywayClosePayoffBalance(TransactionNo: integer; AddBalancePayment: boolean);
     procedure UpdateLastTicketNo(TicketKey: string; TicketNo: integer);
+    function TicketNoUsed(const TicketKey, TicketNo: string; ExceptTransactionNo: integer = 0): boolean;
+    function TakeNextTicketNo(const TicketKey: string): integer;
+    function AssignNewTicketNo(const TicketKey: string; SuggestedNo: integer; out Msg: string): boolean;
+    function TicketNoChangeAllowed(const TicketKey: string; out Msg: string): boolean;
     procedure CalcUnitCostFromWeight(TransactionNo: integer);
     function GetItemStatus(qryInvItems: TDataSet): string;
   end;
@@ -359,7 +383,7 @@ var
 implementation
 
 Uses PawnGlobal, uPrinting, uPawnIniDefaults, DPAPIUtils, SearchClient, Nvv.FB5.DBA,
-  SealedBox, Nvv.Crypto.FileEnvelope, uDBMigrations, uImageMaintenanceGate;
+  SealedBox, Nvv.Crypto.FileEnvelope, uDBMigrations, uImageMaintenanceGate, uPawnPeriods;
 
 {$R *.DFM}
 
@@ -569,6 +593,108 @@ begin
   ConnFB.ExecSQL(
     'UPDATE TABLE_KEYS SET LAST_KEY = :LAST_KEY WHERE TABLE_NAME = :TABLE_NAME',
     [TicketNo, TicketKey]);
+end;
+
+{ Ticket numbers of pawns, purchases and layaways (beta review item 4).
+  Pawns and purchases share the PawnTicketNo counter; layaways have
+  LayawayTicketNo. The number is taken at Save, inside the save's database
+  transaction, as sale tickets are (CompleteSale): two PCs can't get the same
+  number and a failed save gives it back. Old duplicates in the data are left
+  alone: only a new or changed number is checked. }
+
+function TicketTypesSQL(const TicketKey: string): string;
+begin
+  if SameText(TicketKey, PawnTicketNo) then
+    Result := '(''' + TranPawn + ''', ''' + TranPurchase + ''')'
+  else if SameText(TicketKey, LayawayTicketNo) then
+    Result := '(''' + TranLayaway + ''')'
+  else
+    raise Exception.CreateFmt('Unsupported TABLE_KEYS ticket name: %s', [TicketKey]);
+end;
+
+function TDM.TicketNoUsed(const TicketKey, TicketNo: string; ExceptTransactionNo: integer): boolean;
+begin
+  Result := ConnFB.ExecSQLScalar(
+    'SELECT COUNT(*) FROM TRANSACTIONS WHERE TRAN_TICKET_NO = :N AND TRAN_TYPE IN ' +
+    TicketTypesSQL(TicketKey) + ' AND TRANSACTION_NO <> :T',
+    [TicketNo, ExceptTransactionNo]) > 0;
+end;
+
+function TDM.TakeNextTicketNo(const TicketKey: string): integer;
+var
+  Tries: integer;
+begin
+  // The UPDATE locks the counter row until the caller's transaction ends.
+  if not ConnFB.InTransaction then
+    raise Exception.Create('TakeNextTicketNo must run inside the save''s transaction.');
+  TicketTypesSQL(TicketKey);  // checks the key
+
+  // Skips numbers already used (typed by hand earlier, or a counter set back).
+  for Tries := 1 to 1000 do
+  begin
+    if ConnFB.ExecSQL('UPDATE TABLE_KEYS SET LAST_KEY = LAST_KEY + 1 WHERE TABLE_NAME = :TABLE_NAME',
+                      [TicketKey]) = 0 then
+      raise Exception.CreateFmt('The ticket counter %s is missing (TABLE_KEYS).', [TicketKey]);
+    Result := ConnFB.ExecSQLScalar('SELECT LAST_KEY FROM TABLE_KEYS WHERE TABLE_NAME = :TABLE_NAME',
+                                   [TicketKey]);
+    if not TicketNoUsed(TicketKey, IntToStr(Result)) then
+      Exit;
+  end;
+  raise Exception.CreateFmt('No free ticket number found after %s.', [IntToStr(Result)]);
+end;
+
+function TDM.AssignNewTicketNo(const TicketKey: string; SuggestedNo: integer; out Msg: string): boolean;
+var
+  Typed: string;
+  No: integer;
+begin
+  // A NEW transaction, at Save, inside its database transaction, before Post.
+  // Left as suggested (or blank): the next number from the counter, now; Msg
+  // says so if it isn't the one the screen showed. Typed: kept and the counter
+  // moved up to it, but False (Msg says why) if another transaction on the
+  // same counter already has it.
+  Msg := '';
+  Result := True;
+  Typed := Trim(qryTransactionsTRAN_TICKET_NO.AsString);
+
+  if (Typed = '') or (Typed = IntToStr(SuggestedNo)) then
+  begin
+    No := TakeNextTicketNo(TicketKey);
+    qryTransactionsTRAN_TICKET_NO.AsInteger := No;
+    if No <> SuggestedNo then
+      Msg := Format('Saved as ticket %d (ticket %d was already used).', [No, SuggestedNo]);
+    Exit;
+  end;
+
+  if TicketNoUsed(TicketKey, Typed) then
+  begin
+    Msg := Format('Ticket number %s is already used. Please type another number, ' +
+                  'or put back %d to get the next free one.', [Typed, SuggestedNo]);
+    Exit(False);
+  end;
+
+  qryTransactionsTRAN_TICKET_NO.AsString := Typed;
+  // Up to the typed number, never down (a lower one is the pawn screen's question).
+  if TryStrToInt(Typed, No) then
+    ConnFB.ExecSQL('UPDATE TABLE_KEYS SET LAST_KEY = MAXVALUE(LAST_KEY, CAST(:LAST_KEY AS INTEGER)) ' +
+                   'WHERE TABLE_NAME = :TABLE_NAME', [No, TicketKey]);
+end;
+
+function TDM.TicketNoChangeAllowed(const TicketKey: string; out Msg: string): boolean;
+var
+  NewNo: string;
+begin
+  // Editing: only a changed number is checked, so old duplicates don't block edits.
+  Msg := '';
+  Result := True;
+  NewNo := Trim(qryTransactionsTRAN_TICKET_NO.AsString);
+  if NewNo = Trim(VarToStr(qryTransactionsTRAN_TICKET_NO.OldValue)) then
+    Exit;
+  if TicketNoUsed(TicketKey, NewNo, qryTransactionsTRANSACTION_NO.AsInteger) then
+  begin
+    Msg := Format('Ticket number %s is already used. Please type another number.', [NewNo]);
+    Result := False;
+  end;
 end;
 
 procedure TDM.CalcUnitCostFromWeight(TransactionNo: integer);
@@ -827,6 +953,68 @@ begin
   clnStoneTypes.Append;
   clnStoneTypesSTONE_TYPE.AsString := StoneType;
   clnStoneTypes.Post;
+end;
+
+{ Saves the stones of the pawn / purchase item screen (TfrmEnterItems) and of
+  Receive Stock's item screen (TfrmEnterRcvItem) -- beta review items 10 and 24.
+
+  Both find a stone by STONE_NO. Before item 10, the pawn screen looked a stone
+  up by all of its old values with "=", so a stone with a blank carat, weight,
+  type or unit was never found; the failure was counted, not raised, and
+  CommitUpdates then threw the change away while the clerk saw a normal save.
+
+  In one database transaction: if any stone fails, everything rolls back and
+  the changes stay pending, so the screen stays open and Save can try again.
+  FireDAC counts a failed row rather than raising it, and RowError comes back
+  empty, so the first error message is caught as it happens. }
+procedure TDM.StonesUpdateError(ASender: TDataSet; AException: EFDException;
+  ARow: TFDDatSRow; ARequest: TFDUpdateRequest; var AAction: TFDErrorAction);
+begin
+  if FStoneError = '' then
+    FStoneError := AException.Message;
+end;
+
+function TDM.SaveStoneChanges(AStones: TFDQuery; out AError: string): Boolean;
+var
+  Errors: Integer;
+begin
+  Result := False;
+  AError := '';
+  FStoneError := '';
+  var OldOnUpdateError := AStones.OnUpdateError;
+  AStones.OnUpdateError := StonesUpdateError;
+  try
+    ConnFB.StartTransaction;
+    try
+      Errors := AStones.ApplyUpdates(0);
+      if Errors = 0 then
+        begin
+          ConnFB.Commit;
+          AStones.CommitUpdates;
+          Exit(True);
+        end;
+      ConnFB.Rollback;
+
+      // FireDAC's "Update command updated [0] instead of [1] record" (-400):
+      // the stone is no longer there as it was read.
+      if Pos('-400', FStoneError) > 0 then
+        AError := 'A stone was changed or deleted on another computer while this ' +
+                  'item was open. Cancel and open the item again.'
+      else
+        AError := FStoneError;
+    except
+      on E: Exception do
+        begin
+          if ConnFB.InTransaction then
+            ConnFB.Rollback;
+          AError := E.Message;
+        end;
+    end;
+  finally
+    AStones.OnUpdateError := OldOnUpdateError;
+  end;
+  if AError = '' then
+    AError := 'The database did not accept the change.';
 end;
 
 function IsValidInventoryBrand(const ABrand: string): Boolean;
@@ -1220,6 +1408,7 @@ begin
   // Close FB connection cleanly. Mirrors implicit ADO close.
   if ConnFB.Connected then
     ConnFB.Connected := False;
+  FRedeemInterest.Free;
 end;
 
 procedure TDM.qryStoreCalcFields(DataSet: TDataSet);
@@ -1268,11 +1457,8 @@ end;
 
 function TDM.CalcPawnDefaultDate(TransactionDate: TDateTime; PawnDefaultMonths: integer): TDateTime;
 begin
-  if UpperCase(PawnDatesCalcMethod) = PawnDateCalcByMonth then
-    Result := IncMonth(TransactionDate, PawnDefaultMonths)
-  else
-    Result := IncDay(TransactionDate, PawnDefaultMonths * 30);
-
+  // PawnDefaultMonths periods after the pawn date, by the store's setting.
+  Result := PawnPeriodStart(TransactionDate, PawnDefaultMonths, PawnDatesCalcMethod);
 end;
 
 function TDM.GetPawnMaturityDate(TransactionDate: TDateTime): TDateTime;
@@ -1281,97 +1467,9 @@ begin
 end;
 
 function TDM.GetCurrentInterestBalance(AsOfDate, PawnDate: TDateTime; PawnAmount, InterestRate: Currency; qryPayments: TDataSet): Currency;
-var
-  DueMonths, PeriodIndex: Integer;
-  TotalAccrued, TotalInterestPaid: Currency;
-  MonthlyRate: Double;
-  PeriodStart: TDateTime;
-
-  CurrentPrincipal: Currency;
-  PayDt: TDateTime;
 begin
-  // Normalize to date-only
-  AsOfDate := Trunc(AsOfDate);
-  PawnDate := Trunc(PawnDate);
-
-  // If asking before the pawn exists, nothing is due
-  if AsOfDate < PawnDate then
-    Exit(0);
-
-  // FRONT-LOADED RULE:
-  //  - 1 month interest is due immediately at PawnDate
-  //  - plus one extra month for each month anniversary passed
-  //
-  // Example:
-  //   PawnDate = 10/06
-  //   AsOf    = 10/25 -> MonthsBetween = 0 -> DueMonths = 1  (first month)
-  //   AsOf    = 11/10 -> MonthsBetween = 1 -> DueMonths = 2  (first + second)
-  DueMonths := 1 + MonthsBetween(PawnDate, AsOfDate);
-  if DueMonths < 1 then
-    DueMonths := 1;
-
-  MonthlyRate := InterestRate / 100.0;
-
-  TotalAccrued := 0;
-  TotalInterestPaid := 0;
-
-  // --- 1) ACCRUED (DUE) INTEREST: period-based, with changing principal ---
-  if (DueMonths > 0) and (MonthlyRate > 0) and (PawnAmount > 0) then
-  begin
-    CurrentPrincipal := PawnAmount;
-
-    // Payments must be sorted by PayDate ascending
-    if Assigned(qryPayments) and qryPayments.Active then
-      qryPayments.First;
-
-    for PeriodIndex := 0 to DueMonths - 1 do
-    begin
-      PeriodStart := IncMonth(PawnDate, PeriodIndex);
-
-      // Apply principal changes from payments BEFORE this period start.
-      // Rule: principal changes inside a period affect NEXT periods only.
-      while Assigned(qryPayments) and (not qryPayments.Eof) do
-      begin
-        PayDt := Trunc(qryPayments.FieldByName('PAY_DATE').AsDateTime);
-
-        if PayDt < PeriodStart then
-        begin
-          // PrincBalance is the principal AFTER that payment.
-          CurrentPrincipal := qryPayments.FieldByName('PRINC_BALANCE').AsCurrency;
-          qryPayments.Next;
-        end
-        else
-          Break;  // this payment belongs to this or a future period
-      end;
-
-      if CurrentPrincipal < 0 then
-        CurrentPrincipal := 0;
-
-      // Interest due for this full month:
-      TotalAccrued := TotalAccrued + (CurrentPrincipal * MonthlyRate);
-    end;
-  end;
-
-  // --- 2) TOTAL INTEREST PAID up to AsOfDate ---
-  if Assigned(qryPayments) and qryPayments.Active then
-  begin
-    qryPayments.First;
-    while not qryPayments.Eof do
-    begin
-      PayDt := Trunc(qryPayments.FieldByName('PAY_DATE').AsDateTime);
-      if PayDt <= AsOfDate then
-        TotalInterestPaid := TotalInterestPaid +
-          qryPayments.FieldByName('PAY_INTEREST').AsCurrency
-      else
-        Break;  // assuming ordered by PayDate ASC
-      qryPayments.Next;
-    end;
-  end;
-
-  // --- 3) FINAL RESULT ---
-  //   > 0 => interest still owed
-  //   < 0 => interest overpaid (prepaid)
-  Result := TotalAccrued - TotalInterestPaid;
+  // The engine lives in uPawnPeriods (tested by Tools\Tests\PawnPeriodTests).
+  Result := PawnInterestBalance(AsOfDate, PawnDate, PawnAmount, InterestRate, qryPayments, PawnDatesCalcMethod);
 end;
 
 procedure TDM.GetInterestAndNextPaymentInfo(
@@ -1381,188 +1479,115 @@ procedure TDM.GetInterestAndNextPaymentInfo(
   out InterestOwedToday: Currency;
   out NextPaymentDate: TDateTime;
   out InterestDueAtNext: Currency);
-var
-  MonthlyRate: Double;
-  TotalInterestPaid: Currency;
-//  PaidMonths: Integer;
-  CoveredInterest: Currency;
-  ResidualPrepaid: Currency;
-  PeriodIndex: Integer;
-  PeriodStart: TDateTime;
-  PayDt: TDateTime;
-  PrincipalSim: Currency;
-  PrincipalCurrent: Currency;
-  PrincipalNext: Currency;
-  MonthInterestCurrent: Currency;
-  MonthInterestNext: Currency;
-  PawnYear, PawnMonth, PawnDay: Word;
-  ElapsedMonths: Integer;
 begin
-  // Normalize dates (date-only)
-  AsOfDate := Trunc(AsOfDate);
-  PawnDate := Trunc(PawnDate);
-  // LastPaymentDate is currently not needed in this version, kept for signature compatibility
+  // LastPaymentDate is not needed, kept for the callers.
+  PawnInterestAndNextPayment(AsOfDate, PawnDate, PawnAmount, InterestRate, qryPayments,
+                             PawnDatesCalcMethod, InterestBalanceAsOf, InterestOwedToday,
+                             NextPaymentDate, InterestDueAtNext);
+end;
 
-  // 1) Interest balance as of AsOfDate (>0 owed, <0 prepaid, 0 = exactly current)
-  InterestBalanceAsOf := GetCurrentInterestBalance(
-    AsOfDate, PawnDate, PawnAmount, InterestRate, qryPayments
-  );
+function TDM.GetPawnDueDate(TransactionNo: integer; AsOfDate: TDateTime): TDateTime;
+var
+  Q: TFDQuery;
+  PawnDate: TDateTime;
+  PawnAmount, Rate: Currency;
+begin
+  Result := 0;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := ConnFB;
+    Q.SQL.Text := 'SELECT TRAN_DATE, TRAN_PAWN_AMOUNT, TRAN_INTEREST FROM TRANSACTIONS WHERE TRANSACTION_NO = :T';
+    Q.ParamByName('T').AsInteger := TransactionNo;
+    Q.Open;
+    if Q.IsEmpty then
+      Exit;
+    PawnDate   := Q.FieldByName('TRAN_DATE').AsDateTime;
+    PawnAmount := Q.FieldByName('TRAN_PAWN_AMOUNT').AsCurrency;
+    Rate       := Q.FieldByName('TRAN_INTEREST').AsCurrency;
+    Q.Close;
 
-  MonthlyRate := InterestRate / 100.0;
+    // Same order as the payment screen and RebuildPawnBalances.
+    Q.SQL.Text := 'SELECT PAY_DATE, PAY_INTEREST, PRINC_BALANCE FROM PAYMENTS ' +
+                  'WHERE TRANSACTION_NO = :T ORDER BY PAY_DATE, PAYMENT_NO';
+    Q.ParamByName('T').AsInteger := TransactionNo;
+    Q.Open;
+    Q.FetchAll;
+    Result := PawnDueDate(AsOfDate, PawnDate, PawnAmount, Rate, Q, PawnDatesCalcMethod);
+  finally
+    Q.Free;
+  end;
+end;
 
-  // Quick exit if no interest or no principal
-  if (MonthlyRate <= 0) or (PawnAmount <= 0) then
+// Interest to redeem today for the pawn list (cInterestToRedeem), worked out as
+// the payment screen's message does. Kept per pawn until its payments change
+// (RebuildPawnBalances), its date / loan / rate change, the customer is opened
+// again, or the day changes.
+function TDM.InterestToRedeemToday(TransactionNo: integer; PawnDate: TDateTime; Amount, Rate: Currency): Currency;
+var
+  Cached: TRedeemInterest;
+  AsOfDate: TDateTime;
+begin
+  if FRedeemInterest = nil then
+    FRedeemInterest := TDictionary<Integer, TRedeemInterest>.Create;
+  if FRedeemInterestDay <> Date then
   begin
-    InterestOwedToday  := 0;
-    NextPaymentDate    := 0;
-    InterestDueAtNext  := 0;
+    FRedeemInterest.Clear;
+    FRedeemInterestDay := Date;
+  end;
+
+  if FRedeemInterest.TryGetValue(TransactionNo, Cached) and (Cached.PawnDate = Trunc(PawnDate)) and
+     (Cached.Amount = Amount) and (Cached.Rate = Rate) then
+    Exit(Cached.Value);
+
+  // One prepared query, reused: the list works out every open pawn it shows.
+  if FqryRedeemPayments = nil then
+  begin
+    FqryRedeemPayments := TFDQuery.Create(Self);
+    FqryRedeemPayments.Connection := ConnFB;
+    FqryRedeemPayments.SQL.Text := 'SELECT PAY_DATE, PAY_INTEREST, PRINC_BALANCE FROM PAYMENTS ' +
+                                   'WHERE TRANSACTION_NO = :T ORDER BY PAY_DATE, PAYMENT_NO';
+  end;
+  FqryRedeemPayments.Close;
+  FqryRedeemPayments.ParamByName('T').AsInteger := TransactionNo;
+  FqryRedeemPayments.Open;
+  try
+    FqryRedeemPayments.FetchAll;
+
+    // As of today, or of a payment dated later (as the payment screen does).
+    AsOfDate := Date;
+    if not FqryRedeemPayments.IsEmpty then
+    begin
+      FqryRedeemPayments.Last;
+      if FqryRedeemPayments.FieldByName('PAY_DATE').AsDateTime > AsOfDate then
+        AsOfDate := FqryRedeemPayments.FieldByName('PAY_DATE').AsDateTime;
+    end;
+    Result := PawnInterestBalance(AsOfDate, PawnDate, Amount, Rate, FqryRedeemPayments, PawnDatesCalcMethod);
+  finally
+    FqryRedeemPayments.Close;
+  end;
+
+  Cached.PawnDate := Trunc(PawnDate);
+  Cached.Amount := Amount;
+  Cached.Rate := Rate;
+  Cached.Value := Result;
+  FRedeemInterest.AddOrSetValue(TransactionNo, Cached);
+end;
+
+procedure TDM.ForgetInterestToRedeem(TransactionNo: integer);
+begin
+  // 0 = every pawn (e.g. the store's pawn-period setting changed).
+  if FRedeemInterest = nil then
     Exit;
-  end;
-
-  // 2) Total interest PAID up to AsOfDate
-  TotalInterestPaid := 0;
-  if Assigned(qryPayments) and qryPayments.Active then
-  begin
-    qryPayments.First;
-    while not qryPayments.Eof do
-    begin
-      PayDt := Trunc(qryPayments.FieldByName('PAY_DATE').AsDateTime);
-      if PayDt <= AsOfDate then
-        TotalInterestPaid := TotalInterestPaid +
-          qryPayments.FieldByName('PAY_INTEREST').AsCurrency
-      else
-        Break;
-      qryPayments.Next;
-    end;
-  end;
-
-  // 3) Determine how many FULL months of interest are covered by TotalInterestPaid
-  //    using the same period-based principal logic as GetCurrentInterestBalance.
-//  PaidMonths      := 0;
-  CoveredInterest := 0;
-  PrincipalSim    := PawnAmount;
-
-  if (TotalInterestPaid > 0) and Assigned(qryPayments) and qryPayments.Active then
-  begin
-    qryPayments.First;
-    PeriodIndex := 0;
-
-    while CoveredInterest + 0.000001 < TotalInterestPaid do
-    begin
-      PeriodStart := IncMonth(PawnDate, PeriodIndex);
-
-      // Apply principal changes from payments BEFORE this period start.
-      while not qryPayments.Eof do
-      begin
-        PayDt := Trunc(qryPayments.FieldByName('PAY_DATE').AsDateTime);
-        if PayDt < PeriodStart then
-        begin
-          PrincipalSim := qryPayments.FieldByName('PRINC_BALANCE').AsCurrency;
-          qryPayments.Next;
-        end
-        else
-          Break;
-      end;
-
-      if PrincipalSim <= 0 then
-        Break;
-
-      MonthInterestCurrent := PrincipalSim * MonthlyRate;
-
-      // If the paid interest fully covers this month, mark it as paid
-      if CoveredInterest + MonthInterestCurrent <= TotalInterestPaid + 0.000001 then
-      begin
-        CoveredInterest := CoveredInterest + MonthInterestCurrent;
-//        Inc(PaidMonths);
-        Inc(PeriodIndex);
-      end
-      else
-        Break; // partial coverage -> next payment (prepayment) applies to this month
-    end;
-  end
+  if TransactionNo = 0 then
+    FRedeemInterest.Clear
   else
-  begin
-    // No interest paid at all => PaidMonths = 0
-//    PaidMonths      := 0;
-    CoveredInterest := 0;
-  end;
+    FRedeemInterest.Remove(TransactionNo);
+end;
 
-  // Residual prepaid interest beyond full months
-  ResidualPrepaid := TotalInterestPaid - CoveredInterest;
-  if ResidualPrepaid < 0 then
-    ResidualPrepaid := 0;
-
-  // 4) Determine current period and next anchor based on AsOfDate
-  //    - ElapsedMonths: number of full month steps from PawnDate to AsOfDate
-  //    - Current period starts at PawnDate + ElapsedMonths
-  //    - Next payment date (next interest anchor) is PawnDate + (ElapsedMonths + 1)
-  ElapsedMonths := MonthsBetween(PawnDate, AsOfDate);
-  DecodeDate(PawnDate, PawnYear, PawnMonth, PawnDay);
-
-  // Start of the current interest period
-  PeriodStart := IncMonth(PawnDate, ElapsedMonths);
-  // Due date / next anchor after AsOfDate
-  NextPaymentDate := IncMonth(PawnDate, ElapsedMonths + 1);
-
-  // 5) Principal at start of CURRENT period (for "current month" interest)
-  PrincipalCurrent := PawnAmount;
-  if Assigned(qryPayments) and qryPayments.Active then
-  begin
-    qryPayments.First;
-    while not qryPayments.Eof do
-    begin
-      PayDt := Trunc(qryPayments.FieldByName('PAY_DATE').AsDateTime);
-      if PayDt < PeriodStart then
-      begin
-        PrincipalCurrent := qryPayments.FieldByName('PRINC_BALANCE').AsCurrency;
-        qryPayments.Next;
-      end
-      else
-        Break;
-    end;
-  end;
-  if PrincipalCurrent < 0 then
-    PrincipalCurrent := 0;
-
-  MonthInterestCurrent := PrincipalCurrent * MonthlyRate;
-
-  // 6) Principal at start of NEXT period (for next month's interest chunk)
-  PrincipalNext := PawnAmount;
-  if Assigned(qryPayments) and qryPayments.Active then
-  begin
-    qryPayments.First;
-    // Start of NEXT period = NextPaymentDate
-    while not qryPayments.Eof do
-    begin
-      PayDt := Trunc(qryPayments.FieldByName('PAY_DATE').AsDateTime);
-      if PayDt < NextPaymentDate then
-      begin
-        PrincipalNext := qryPayments.FieldByName('PRINC_BALANCE').AsCurrency;
-        qryPayments.Next;
-      end
-      else
-        Break;
-    end;
-  end;
-  if PrincipalNext < 0 then
-    PrincipalNext := 0;
-
-  MonthInterestNext := PrincipalNext * MonthlyRate;
-
-  // 7) Interest due at NEXT anchor:
-  //    - Base is next month's simple interest
-  //    - Minus any residual prepaid interest not yet "consumed" by full months
-  InterestDueAtNext := MonthInterestNext - ResidualPrepaid;
-  if InterestDueAtNext < 0 then
-    InterestDueAtNext := 0;
-
-  // 8) Interest Owed Today (past-due only):
-  //    - Total interest required to redeem today = InterestBalanceAsOf
-  //    - Current period's interest = MonthInterestCurrent
-  //    - Past-due interest = max(0, total - current-period chunk)
-  InterestOwedToday := InterestBalanceAsOf - MonthInterestCurrent;
-  if InterestOwedToday < 0 then
-    InterestOwedToday := 0;
+procedure TDM.qryTransactionsBeforeOpen(DataSet: TDataSet);
+begin
+  // A customer opened again shows fresh figures (another PC may have taken a payment).
+  ForgetInterestToRedeem;
 end;
 
 procedure TDM.GetPawnPaymentBalancesAndDueDate(out InterestBalanceAsOf: Currency;
@@ -1583,7 +1608,9 @@ begin
     if Assigned(qryPayments) and qryPayments.Active then
       begin
         qryPawnPay.CopyDataSet(qryPayments, [coStructure, coRestart, coAppend]);
-        qryPawnPay.IndexFieldNames := 'PAY_DATE';
+        // Date, then entry order: two payments on one day are read in the
+        // order RebuildPawnBalances gave them their balances.
+        qryPawnPay.IndexFieldNames := 'PAY_DATE;PAYMENT_NO';
       end;
 
     GetInterestAndNextPaymentInfo(AsOfDate,
@@ -1714,46 +1741,31 @@ begin
   qryTransactionscPawnDefaultDate.AsDateTime := CalcPawnDefaultDate(qryTransactionsTRAN_DATE.AsDateTime, DefaultMonthsToRedeem);
   qryTransactionscTAmountRedeemDefaultDate.AsCurrency := qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency + InterestAtDefaultDate;
 
+  // In whole cents: layaways saved before tax was rounded hold e.g. 1.3993.
   if qryTransactionsTRAN_SALES_TAX.AsCurrency > 0 then
-    qryTransactionscTotalSalesAmount.AsCurrency := qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency + qryTransactionsTRAN_SALES_TAX.AsCurrency
+    qryTransactionscTotalSalesAmount.AsCurrency := RoundCents(qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency + qryTransactionsTRAN_SALES_TAX.AsCurrency)
   else
-    qryTransactionscTotalSalesAmount.AsCurrency := qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency;
+    qryTransactionscTotalSalesAmount.AsCurrency := RoundCents(qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency);
+
+  // I. Balance on the pawn list: live, for an open pawn only (blank otherwise).
+  if (qryTransactionsTRAN_TYPE.AsString = TranPawn) and
+     (qryTransactionsTRAN_STATUS.AsString = TranStatus_Active) and
+     (qryTransactionsTRANSACTION_NO.AsInteger > 0) and
+     not qryTransactionsTRAN_DATE.IsNull then
+    qryTransactionscInterestToRedeem.AsCurrency :=
+      InterestToRedeemToday(qryTransactionsTRANSACTION_NO.AsInteger,
+                            qryTransactionsTRAN_DATE.AsDateTime,
+                            qryTransactionsTRAN_PAWN_AMOUNT.AsCurrency,
+                            qryTransactionsTRAN_INTEREST.AsCurrency);
 
   SendMessageToRefreshPaymentDueDateText;
-//  qryTransactionscPawnNextMinPayment.AsString := GetPawnPaymentUserMessageAboutBalancesAndDueDate;
 end;
 
 function TDM.GetPawnPeriod(const PawnDate, CheckDate: TDateTime): Integer;
-var
-  PawnD, CheckD : TDateTime;
-  Period        : Integer;
-  NextStartDate : TDateTime;
 begin
-  // Normalize to pure dates (ignore time part)
-  PawnD  := Trunc(PawnDate);
-  CheckD := Trunc(CheckDate);
-
-  // If the check date is before the pawn date, there is no valid period
-  if CheckD < PawnD then
-  begin
-    Result := 0; // or 1, depending on your business rule
-    Exit;
-  end;
-
-  // Start at period 1
-  Period := 1;
-  // First "next period start" is PawnDate + 1 month
-  NextStartDate := IncMonth(PawnD, 1);
-
-  // While the payment date is on or after the next period start,
-  // move to the next period.
-  while CheckD >= NextStartDate do
-  begin
-    Inc(Period);
-    NextStartDate := IncMonth(NextStartDate, 1);
-  end;
-
-  Result := Period;
+  // The period a date falls in (1 = the first), by the store's setting;
+  // 0 before the pawn date.
+  Result := PawnPeriodsStarted(PawnDate, CheckDate, PawnDatesCalcMethod);
 end;
 
 procedure TDM.qryTransactionsNewRecord(DataSet: TDataSet);
@@ -2917,7 +2929,9 @@ begin
   DeleteWithLog(nil, Reason,
     procedure
     begin
-      ConnFB.ExecSQL('DELETE FROM IMAGES_DATA WHERE IMAG_REF_TO_ROW_NO = :I', [InvItemNo]);
+      // Item pictures only: a customer's ID photo can have the same row number.
+      ConnFB.ExecSQL('DELETE FROM IMAGES_DATA WHERE IMAGE_TYPE_NO = :T AND IMAG_REF_TO_ROW_NO = :I',
+                     [ImageType_ItemPicture, InvItemNo]);
       ConnFB.ExecSQL('DELETE FROM INVENTORY_ITEMS WHERE INV_ITEM_NO = :I', [InvItemNo]);
     end);
 end;
@@ -2937,8 +2951,9 @@ begin
     procedure
     begin
       ConnFB.ExecSQL(
-        'DELETE FROM IMAGES_DATA WHERE IMAG_REF_TO_ROW_NO IN ' +
-        '  (SELECT INV_ITEM_NO FROM STOCK_RECEIPT_LINES WHERE STOCK_RECEIPT_NO = :R)', [ReceiptNo]);
+        'DELETE FROM IMAGES_DATA WHERE IMAGE_TYPE_NO = :T AND IMAG_REF_TO_ROW_NO IN ' +
+        '  (SELECT INV_ITEM_NO FROM STOCK_RECEIPT_LINES WHERE STOCK_RECEIPT_NO = :R)',
+        [ImageType_ItemPicture, ReceiptNo]);
       ConnFB.ExecSQL(
         'DELETE FROM INVENTORY_ITEMS WHERE INV_ITEM_NO IN ' +
         '  (SELECT INV_ITEM_NO FROM STOCK_RECEIPT_LINES WHERE STOCK_RECEIPT_NO = :R)', [ReceiptNo]);
@@ -3181,6 +3196,72 @@ begin
   DM.qryTransactions.Edit;
   DM.qryTransactionsPRINC_BALANCE.AsFloat := PricBalance;
   DM.qryTransactions.Post;
+end;
+
+{ A pawn's balances come from all its payments, never from the payment saved
+  last: editing an old payment must not put that payment's old balance back on
+  the pawn. Each payment's PRINC_BALANCE becomes the loan less the principal
+  paid up to and including it (date order, then entry order -- the order the
+  interest engine and the reports read them in), and the pawn's PRINC_BALANCE
+  the loan less all principal paid. The pawn's INTEREST_BALANCE is only a
+  snapshot (interest itself is always worked out from the payments); it follows
+  the latest payment and is left alone when no payment is left.
+  Call after a payment is saved or deleted, in the same database transaction.
+  The pawn is written through qryTransactions when it is the current record, so
+  the screen shows the new balance; the caller reopens qryPayments. Layaways
+  keep RecalcLayawayPBalance. }
+procedure TDM.RebuildPawnBalances(TransactionNo: integer);
+var
+  Q: TFDQuery;
+  Balance, LastInterestBalance: Currency;
+  HasPayments: boolean;
+begin
+  // Its payments changed: work its I. Balance out again (the Post below
+  // recalculates the pawn list's row).
+  ForgetInterestToRedeem(TransactionNo);
+
+  Balance := ConnFB.ExecSQLScalar(
+    'SELECT COALESCE(TRAN_PAWN_AMOUNT, 0) FROM TRANSACTIONS WHERE TRANSACTION_NO = :T', [TransactionNo]);
+  LastInterestBalance := 0;
+  HasPayments := False;
+
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := ConnFB;
+    Q.SQL.Text :=
+      'SELECT PAYMENT_NO, PAY_PRINCIPAL, PRINC_BALANCE, INTEREST_BALANCE FROM PAYMENTS ' +
+      'WHERE TRANSACTION_NO = :T ORDER BY PAY_DATE, PAYMENT_NO';
+    Q.ParamByName('T').AsInteger := TransactionNo;
+    Q.Open;
+    Q.FetchAll;
+    while not Q.Eof do
+    begin
+      HasPayments := True;
+      Balance := Balance - Q.FieldByName('PAY_PRINCIPAL').AsCurrency;
+      if Q.FieldByName('PRINC_BALANCE').IsNull or (Q.FieldByName('PRINC_BALANCE').AsCurrency <> Balance) then
+        ConnFB.ExecSQL('UPDATE PAYMENTS SET PRINC_BALANCE = :B WHERE PAYMENT_NO = :P',
+                       [Balance, Q.FieldByName('PAYMENT_NO').AsInteger], [ftCurrency, ftInteger]);
+      LastInterestBalance := Q.FieldByName('INTEREST_BALANCE').AsCurrency;
+      Q.Next;
+    end;
+  finally
+    Q.Free;
+  end;
+
+  if qryTransactions.Active and (qryTransactionsTRANSACTION_NO.AsInteger = TransactionNo) then
+  begin
+    qryTransactions.Edit;
+    qryTransactionsPRINC_BALANCE.AsCurrency := Balance;
+    if HasPayments then
+      qryTransactionsINTEREST_BALANCE.AsCurrency := LastInterestBalance;
+    qryTransactions.Post;
+  end
+  else if HasPayments then
+    ConnFB.ExecSQL('UPDATE TRANSACTIONS SET PRINC_BALANCE = :B, INTEREST_BALANCE = :I WHERE TRANSACTION_NO = :T',
+                   [Balance, LastInterestBalance, TransactionNo], [ftCurrency, ftCurrency, ftInteger])
+  else
+    ConnFB.ExecSQL('UPDATE TRANSACTIONS SET PRINC_BALANCE = :B WHERE TRANSACTION_NO = :T',
+                   [Balance, TransactionNo], [ftCurrency, ftInteger]);
 end;
 
 function TDM.GetItemStatus(qryInvItems: TDataSet): string;
@@ -3472,14 +3553,170 @@ begin
   end;
 end;
 
-function TDM.BackupDatabaseToFileWithConnection(AConn: TFDConnection; BackupPath: string): string;
 const
+  BackupFilePrefix = 'PawnPro';      // PawnPro_yyyymmdd_hhnnss.fbk[.enc]
   KeepLastNBackups = 7;
+  BackupWorkFolderName = 'BackupWork';
+
+// Size of a file, or -1 if it can't be read.
+function BackupFileSize(const FileName: string): Int64;
+var
+  SR: TSearchRec;
+begin
+  Result := -1;
+  if FindFirst(FileName, faAnyFile, SR) = 0 then
+  try
+    Result := SR.Size;
+  finally
+    FindClose(SR);
+  end;
+end;
+
+// Removes this app's backup files from the work folder: the plaintext .fbk is
+// overwritten first. Also clears what a run that died (power cut, killed
+// process) left behind. Best-effort, never raises.
+procedure CleanBackupWorkFolder(const WorkDir: string);
+var
+  SR: TSearchRec;
+  Names: TStringList;
+  Name: string;
+begin
+  Names := TStringList.Create;
+  try
+    if FindFirst(IncludeTrailingPathDelimiter(WorkDir) + BackupFilePrefix + '_*', faAnyFile, SR) = 0 then
+    try
+      repeat
+        if (SR.Attr and faDirectory) = 0 then
+          Names.Add(IncludeTrailingPathDelimiter(WorkDir) + SR.Name);
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+    for Name in Names do
+      if SameText(ExtractFileExt(Name), '.fbk') then
+        SecureDeleteFile(Name)
+      else
+        System.SysUtils.DeleteFile(Name);
+  finally
+    Names.Free;
+  end;
+end;
+
+// Half-copied backups (*.tmp) a run that died left in the backup folder, e.g.
+// a USB drive unplugged during the copy. Best-effort, never raises.
+procedure DeleteBackupTempFiles(const BackupDir: string);
+var
+  SR: TSearchRec;
+  Names: TStringList;
+  Name: string;
+begin
+  Names := TStringList.Create;
+  try
+    if FindFirst(IncludeTrailingPathDelimiter(BackupDir) + BackupFilePrefix + '_*.tmp', faAnyFile, SR) = 0 then
+    try
+      repeat
+        if (SR.Attr and faDirectory) = 0 then
+          Names.Add(IncludeTrailingPathDelimiter(BackupDir) + SR.Name);
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+    for Name in Names do
+      System.SysUtils.DeleteFile(Name);
+  finally
+    Names.Free;
+  end;
+end;
+
+{ The database backup, through a local work folder (beta review item 9).
+
+  Before, Firebird wrote the plaintext .fbk straight into the backup folder and
+  it was encrypted there, so a failed encryption (or a full or unplugged USB
+  drive) left an unencrypted copy of every customer's data on the backup drive.
+
+  Now:
+    1. Firebird writes the .fbk into <database folder>\BackupWork (for
+       example C:\DB\BackupWork). Firebird already writes in the database
+       folder, so the service can write there; the folder is local and never
+       leaves the PC.
+    2. It is encrypted there, and the plaintext is overwritten and deleted.
+    3. Only the finished file is copied to the backup folder, under a .tmp
+       name, checked for size and then renamed. A copy that fails half way never
+       has a backup's name.
+    4. The work folder is emptied, also on failure.
+    5. Old backups are pruned (7 kept) only after a backup succeeded.
+
+  Backups run only on the database PC (IsLocalDatabase), so Firebird and
+  PawnPro see the same disk. With [BACKUP] EncryptBackups=0 step 2 is skipped
+  and the .fbk itself is copied. Returns the backup file's full name. }
+function TDM.BackupDatabaseToFileWithConnection(AConn: TFDConnection; BackupPath: string): string;
+var
+  DestDir, WorkDir, DbFile, Fbk, LocalFile, FinalFile, TmpFile: string;
+  Encrypt: Boolean;
 begin
   if AConn = nil then
     raise EArgumentNilException.Create('TDM.BackupDatabaseToFileWithConnection: AConn is nil');
 
-  Result := TFB5DBA.BackupDatabase(AConn, BackupPath, 'PawnPro', KeepLastNBackups);
+  DestDir := IncludeTrailingPathDelimiter(Trim(BackupPath));
+  if (Trim(BackupPath) = '') or not DirectoryExists(DestDir) then
+    raise Exception.CreateFmt('The backup folder "%s" was not found. Check that the ' +
+      'backup drive is connected.', [Trim(BackupPath)]);
+
+  // The database file's folder, as the server sees it (works with an alias too).
+  AConn.Connected := True;
+  DbFile := Trim(VarToStr(AConn.ExecSQLScalar('SELECT MON$DATABASE_NAME FROM MON$DATABASE')));
+  if ExtractFilePath(DbFile) = '' then
+    raise Exception.CreateFmt('Could not find the database folder (%s).', [DbFile]);
+  WorkDir := IncludeTrailingPathDelimiter(ExtractFilePath(DbFile)) + BackupWorkFolderName;
+  if not ForceDirectories(WorkDir) then
+    raise Exception.CreateFmt('Could not create the backup work folder "%s".', [WorkDir]);
+
+  CleanBackupWorkFolder(WorkDir);
+  DeleteBackupTempFiles(DestDir);
+
+  Encrypt := BackupEncryptionEnabled;
+  TmpFile := '';
+  try
+    Fbk := TFB5DBA.BackupDatabase(AConn, WorkDir, BackupFilePrefix, 0);
+
+    // Sealed to the vendor public key; only the vendor's offline secret key can
+    // decrypt (Tools\PawnProDecrypt). The store never handles a key.
+    if Encrypt then
+    begin
+      LocalFile := Fbk + '.enc';
+      EncryptFileToVendor(Fbk, LocalFile, GetVendorPublicKey);
+      SecureDeleteFile(Fbk);
+    end
+    else
+      LocalFile := Fbk;
+
+    FinalFile := DestDir + ExtractFileName(LocalFile);
+    TmpFile := FinalFile + '.tmp';
+    try
+      TFile.Copy(LocalFile, TmpFile, True);
+    except
+      on E: Exception do
+        raise Exception.CreateFmt('Could not copy the backup to "%s": %s',
+          [ExcludeTrailingPathDelimiter(DestDir), E.Message]);
+    end;
+    if BackupFileSize(TmpFile) <> BackupFileSize(LocalFile) then
+      raise Exception.CreateFmt('The backup copied to "%s" is incomplete. Check the ' +
+        'free space on the backup drive.', [ExcludeTrailingPathDelimiter(DestDir)]);
+    if not RenameFile(TmpFile, FinalFile) then
+      raise Exception.CreateFmt('Could not finish the backup in "%s": %s',
+        [ExcludeTrailingPathDelimiter(DestDir), SysErrorMessage(GetLastError)]);
+    TmpFile := '';
+    Result := FinalFile;
+  finally
+    CleanBackupWorkFolder(WorkDir);
+    if TmpFile <> '' then
+      System.SysUtils.DeleteFile(TmpFile);
+  end;
+
+  if Encrypt then
+    TFB5DBA.PruneOldBackups(DestDir, BackupFilePrefix + '_*.fbk.enc', KeepLastNBackups)
+  else
+    TFB5DBA.PruneOldBackups(DestDir, BackupFilePrefix + '_*.fbk', KeepLastNBackups);
 end;
 
 // Synchronous; safe to call from a worker thread. Creates its own TFDConnection
@@ -3498,7 +3735,6 @@ procedure TDM.RunBackup(const ABackupPath, AImageTargetPath: string;
 
 var
   Conn: TFDConnection;
-  EncFile: string;
 begin
   AResult := Default(TBackupResult);
 
@@ -3509,22 +3745,10 @@ begin
       ConfigureFBConnectionFor(Conn);
 
       NotifyPhase(bpDatabase);
-      AResult.WrittenFile := BackupDatabaseToFileWithConnection(Conn, ABackupPath);
-
-      // Encrypt the plaintext .fbk at rest, sealed to the vendor public key.
-      // The store never handles a key; only the vendor's offline secret key
-      // can decrypt (see Tools\PawnProDecrypt). Can be disabled per-site via
+      // Backed up and encrypted in a local work folder; only the encrypted
+      // file reaches the backup folder. Can be disabled per-site via
       // [BACKUP] EncryptBackups=0.
-      if BackupEncryptionEnabled then
-      begin
-        EncFile := AResult.WrittenFile + '.enc';
-        EncryptFileToVendor(AResult.WrittenFile, EncFile, GetVendorPublicKey);
-        SecureDeleteFile(AResult.WrittenFile);
-        AResult.WrittenFile := EncFile;
-        // Retain the 7 most recent encrypted backups (matches the plaintext
-        // retention TFB5DBA.BackupDatabase applies to *.fbk).
-        TFB5DBA.PruneOldBackups(ABackupPath, 'PawnPro_*.fbk.enc', 7);
-      end;
+      AResult.WrittenFile := BackupDatabaseToFileWithConnection(Conn, ABackupPath);
 
       if ADoImageBackup then
       begin
@@ -3849,8 +4073,10 @@ var
   ImagesDataNo: integer;
   ImageDate: TDateTime;
   TotalImages: integer;
+  SkippedOnDisk: integer;
 begin
   ExportCount := 0;
+  SkippedOnDisk := 0;
   ErrorMessage := '';
   
   if ImagesStoragePath = '' then
@@ -3876,7 +4102,11 @@ begin
   ExportQuery := TFDQuery.Create(nil);
   try
     ExportQuery.Connection := ConnFB;
-    ExportQuery.SQL.Text := 'SELECT IMAGES_DATA_NO, IMAGE_DATA, CREATED FROM IMAGES_DATA ORDER BY IMAGES_DATA_NO';
+    // Only rows that hold a picture (beta review item 25). A row with no
+    // picture data -- every picture taken in FILE mode -- used to be written
+    // out as a 0-byte file over the real picture on disk.
+    ExportQuery.SQL.Text := 'SELECT IMAGES_DATA_NO, IMAGE_DATA, CREATED FROM IMAGES_DATA ' +
+      'WHERE IMAGE_DATA IS NOT NULL AND OCTET_LENGTH(IMAGE_DATA) > 0 ORDER BY IMAGES_DATA_NO';
     ExportQuery.Open;
     
     // Get total count for progress display
@@ -3902,10 +4132,19 @@ begin
         FilePath := GetImageFilePath(ImagesDataNo, ImageDate);
         Directory := ExtractFilePath(FilePath);
         
+        // Never overwrite a picture already on disk: in FILE mode the file is
+        // the picture, and the database copy may be an older one.
+        if FileExists(FilePath) and (TFile.GetSize(FilePath) > 0) then
+          begin
+            Inc(SkippedOnDisk);
+            ExportQuery.Next;
+            Continue;
+          end;
+
         // Create directory structure if needed
         if not DirectoryExists(Directory) then
           ForceDirectories(Directory);
-        
+
         // Export the BLOB to file
         ImageStream := ExportQuery.CreateBlobStream(ExportQuery.FieldByName('IMAGE_DATA'), bmRead);
         try
@@ -3928,7 +4167,11 @@ begin
       
       ExportQuery.Next;
     end;
-    
+
+    // The caller shows ErrorMessage after the count.
+    if SkippedOnDisk > 0 then
+      ErrorMessage := ErrorMessage + Format('%d already on disk, left as they were.', [SkippedOnDisk]);
+
     if ProgressLabel <> nil then
     begin
       ProgressLabel.Caption := Format('Export complete! %d images exported.', [ExportCount]);

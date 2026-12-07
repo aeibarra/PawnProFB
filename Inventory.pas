@@ -118,6 +118,7 @@ type
     gridSale: TDBGrid;
     btnNewSaleClearOldSale: TRzBitBtn;
     lblRcptNo: TLabel;
+    btnItemPictures: TRzBitBtn;
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure FormShow(Sender: TObject);
     procedure FormCreate(Sender: TObject);
@@ -137,6 +138,7 @@ type
     procedure dbgItemsDrawColumnCell(Sender: TObject; const Rect: TRect;
       DataCol: Integer; Column: TColumn; State: TGridDrawState);
     procedure btnNewSaleClearOldSaleClick(Sender: TObject);
+    procedure btnItemPicturesClick(Sender: TObject);
   private
     Param_LineNo_qryInvItems: integer;
     FSavedUncheckedCategories: string;   // read in FormCreate, applied after the tree loads
@@ -170,7 +172,7 @@ var
 implementation
 
 uses PawnDM, EditInvItem, PawnGlobal, ItemHistory, SellItems, uPawnDialogs, SearchClient,
-  SaleTickets;
+  SaleTickets, ItemPictures;
 
 {$R *.dfm}
 
@@ -358,6 +360,10 @@ begin
 
   LoadCategoryTree;
   ApplyUncheckedTreeCategories(FSavedUncheckedCategories);
+
+  // As on the client screen: in FILE mode with no image folder set there is
+  // nowhere to keep pictures.
+  btnItemPictures.Enabled := ItemPicturesAvailable;
   PositionPrintButtons(nil);
 
   pnTop.Focused;
@@ -874,8 +880,9 @@ begin
   btnSearchClick(nil);
 end;
 
-{ Print Labels / Print One Label stay at the form's right edge, just left of
-  the drawer's closed strip. They sit in Panel7, which the docked drawer
+{ Print One Label, Print Labels and Item Pictures stay at the form's right
+  edge, just left of the drawer's closed strip, in that order from the right;
+  a hidden one leaves no gap. They sit in Panel7, which the docked drawer
   narrows as it opens; placing them by the FORM's edge rather than Panel7's
   means an open drawer slides over them (Panel7 clips them) instead of
   pushing them left, and resizing the form moves them with the edge. }
@@ -884,10 +891,27 @@ const
   Gap = 8;
 var
   RightX: integer;
+
+  procedure Place(Btn: TControl);
+  begin
+    if not Btn.Visible then
+      exit;
+    Btn.Left := RightX - Btn.Width;
+    RightX := Btn.Left - Gap;
+  end;
+
 begin
   RightX := Panel7.ScreenToClient(ClientToScreen(Point(ClientWidth - pnSales.CompactWidth, 0))).X - Gap * 2;
-  btnPrintOneLabel.Left := RightX - btnPrintOneLabel.Width;
-  btnPrintLabel.Left := btnPrintOneLabel.Left - Gap - btnPrintLabel.Width;
+  Place(btnPrintOneLabel);
+  Place(btnPrintLabel);
+  Place(btnItemPictures);
+end;
+
+// Pictures of the selected item, whatever its status (Item Pictures form).
+procedure TfrmInventory.btnItemPicturesClick(Sender: TObject);
+begin
+  if qryInvItems.Active and not qryInvItems.IsEmpty then
+    ShowItemPicturesForItem(Self, qryInvItemsInvItemNo.AsInteger);
 end;
 
 { Locks the drawer on a saved ticket or opens it for a new sale, as

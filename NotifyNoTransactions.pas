@@ -61,6 +61,10 @@ type
     procedure btnCancelClick(Sender: TObject);
     procedure edDateChange(Sender: TObject);
   private
+    /// This declaration goes to the LeadsOnline SANDBOX: nothing is saved in
+    /// the list, so a test never looks like a real declaration. Beta review
+    /// item 7.
+    FSandbox: Boolean;
     procedure BuildGridStructure;
     procedure LoadHistory;
     function TransactionsOn(ADate: TDate): Integer;
@@ -226,6 +230,8 @@ procedure TfrmNotifyNoTransactions.RecordAttempt(ADate: TDate; ACodeIsNull: Bool
 var
   Q: TFDQuery;
 begin
+  if FSandbox then
+    Exit;   // a test: nothing saved
   Q := TFDQuery.Create(nil);
   try
     Q.Connection := DM.ConnFB;
@@ -316,12 +322,13 @@ begin
     Exit;
   end;
 
+  FSandbox := DM.qryStoreLEADS_ONLINE_USE_SANDBOX.AsBoolean;
   Screen.Cursor := crHourGlass;
   try
     Client := TLeadsOnlineClient.Create(StoreId,
                 Trim(DM.qryStoreLEADS_ONLINE_API_USER.AsString),
                 DM.qryStoreLEADS_ONLINE_API_PASSWORD.AsString,
-                DM.qryStoreLEADS_ONLINE_USE_SANDBOX.AsBoolean);
+                FSandbox);
     try
       Reached := Client.TrySetNoTransactionDay(ADate, Res, Err);
     finally
@@ -360,7 +367,11 @@ begin
     ShowResult(Format('Declared: no activity on %s.',
                       [FormatDateTime('mm/dd/yyyy', ADate)]), clGreen);
     PawnInfo(Format('LeadsOnline has been told that %s had no pawn activity.',
-                    [FormatDateTime('mm/dd/yyyy', ADate)]), 'No activity', Self);
+                    [FormatDateTime('mm/dd/yyyy', ADate)]) +
+             IfThen(FSandbox, sLineBreak + sLineBreak +
+               'SANDBOX: this was the LeadsOnline test system. Nothing was ' +
+               'reported to law enforcement and nothing was saved here.'),
+             'No activity', Self);
   end
   else
   begin

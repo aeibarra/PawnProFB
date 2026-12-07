@@ -1081,6 +1081,24 @@ BEGIN
 END;
 
 
+{ PawnPro fix (beta review item 22): list only the formats that
+  TVideoImage.UnpackFrame (VFrames) can turn into a picture -- RGB24,
+  YUY2/YUYV/YUNV and I420/YV12/IYUV -- described by a VIDEOINFOHEADER, the
+  one GetStreamInfo reads. MJPG used to be listed, but its frames never
+  decoded: the picture froze and "Unknown compression" was saved. }
+FUNCTION IsReadableVideoFormat(ppmt: PAMMediaType): boolean;
+BEGIN
+  Result := (ppmt <> nil) and TGUIDEqual(ppmt^.formattype, FORMAT_VideoInfo) and
+            (TGUIDEqual(MEDIASUBTYPE_RGB24, ppmt^.Subtype) or
+             (ppmt^.Subtype.D1 = $32595559) or   // YUY2
+             (ppmt^.Subtype.D1 = $56595559) or   // YUYV
+             (ppmt^.Subtype.D1 = $564E5559) or   // YUNV
+             (ppmt^.Subtype.D1 = $30323449) or   // I420
+             (ppmt^.Subtype.D1 = $32315659) or   // YV12
+             (ppmt^.Subtype.D1 = $56555949));    // IYUV
+END;
+
+
 // Fills "FormatArr" with list of all supported video formats (resolution, compression etc...)
 FUNCTION TVideoSample.LoadListOfResolution: HResult;
 VAR
@@ -1106,7 +1124,7 @@ BEGIN
         begin
           p := @VideoStreamConfigCaps;
           Result := pSC.GetStreamCaps(i, ppmt, p^);
-          IF Succeeded(Result){ and (cardinal(p^.InputSize.cx*p^.InputSize.cy*3) = ppmt^.lSampleSize)} then
+          IF Succeeded(Result) and IsReadableVideoFormat(ppmt) then
             begin
               Inc(j);
               SetLength(FormatArr, j);
@@ -1204,9 +1222,17 @@ BEGIN
   {$ifdef DXErr} DXErrString := DXGetErrorDescription9A(Result); {$endif}
   if Result = S_OK then
     begin
+      { PawnPro fix (beta review item 12): when the camera is unplugged or
+        failing, GetFormat fails and leaves ppmt unset, and reading it
+        crashed. Read it only on success; a failure goes back to the caller,
+        which stops the video. (The media type is still not freed: a few KB
+        per camera open, left as is.) }
+      ppmt := nil;
       Result := pSC.GetFormat(ppmt);
-      pmt := ppmt^;
-      if  TGUIDEqual(ppmt.formattype, FORMAT_VideoInfo) then
+      if Succeeded(Result) and (ppmt <> nil) then
+        pmt := ppmt^;
+      if Succeeded(Result) and (ppmt <> nil) and
+         TGUIDEqual(ppmt.formattype, FORMAT_VideoInfo) then
         begin
           FillChar(VI, SizeOf(VI), #0);
           VIH := VideoInfoHeader(ppmt^.pbFormat^);

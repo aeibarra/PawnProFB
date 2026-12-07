@@ -184,8 +184,10 @@ object frmEnterPayment: TfrmEnterPayment
       Width = 93
       Height = 29
       TabStop = False
+      Color = clBtnFace
       DataField = 'PRINC_BALANCE'
       DataSource = DM.DSPayments
+      ReadOnly = True
       TabOrder = 5
     end
     object edPayInterest: TDBEdit

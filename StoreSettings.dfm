@@ -3,27 +3,28 @@ object frmStoreSettings: TfrmStoreSettings
   Top = 0
   BorderStyle = bsDialog
   Caption = 'Store Settings'
-  ClientHeight = 383
-  ClientWidth = 340
+  ClientHeight = 561
+  ClientWidth = 520
   Color = clBtnFace
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
   Font.Height = -16
   Font.Name = 'Segoe UI'
   Font.Style = []
+  PopupMode = pmAuto
   Position = poScreenCenter
   OnShow = FormShow
   TextHeight = 21
   object gbButtons: TGroupBox
     AlignWithMargins = True
     Left = 3
-    Top = 311
-    Width = 334
+    Top = 489
+    Width = 514
     Height = 69
     Align = alBottom
-    TabOrder = 3
+    TabOrder = 4
     object btnClose: TBitBtn
-      Left = 200
+      Left = 290
       Top = 13
       Width = 95
       Height = 43
@@ -36,7 +37,7 @@ object frmStoreSettings: TfrmStoreSettings
       OnClick = btnCloseClick
     end
     object btnSave: TRzBitBtn
-      Left = 40
+      Left = 130
       Top = 13
       Width = 95
       Height = 43
@@ -54,7 +55,7 @@ object frmStoreSettings: TfrmStoreSettings
     AlignWithMargins = True
     Left = 3
     Top = 3
-    Width = 334
+    Width = 514
     Height = 120
     Align = alTop
     Caption = 'Pawn Defaults'
@@ -62,21 +63,21 @@ object frmStoreSettings: TfrmStoreSettings
     object lblMaturityMonths: TLabel
       Left = 24
       Top = 40
-      Width = 120
+      Width = 119
       Height = 21
       Caption = 'Maturity months:'
     end
     object lblInterestRate: TLabel
       Left = 24
       Top = 79
-      Width = 96
+      Width = 86
       Height = 21
       Caption = 'Interest rate:'
     end
     object lblInterestPerc: TLabel
       Left = 238
       Top = 79
-      Width = 14
+      Width = 13
       Height = 21
       Caption = '%'
     end
@@ -98,26 +99,87 @@ object frmStoreSettings: TfrmStoreSettings
       DisplayFormat = ',0.00;(,0.00)'
     end
   end
-  object gbSalesTax: TGroupBox
+  object gbPawnPeriods: TGroupBox
     AlignWithMargins = True
     Left = 3
     Top = 129
-    Width = 334
+    Width = 514
+    Height = 172
+    Align = alTop
+    Caption = 'Pawn Periods'
+    TabOrder = 1
+    ExplicitTop = 128
+    object lblPeriodDays: TLabel
+      Left = 46
+      Top = 58
+      Width = 450
+      Height = 36
+      AutoSize = False
+      Caption = 
+        'A new period, and its interest, starts every 30 days from the pa' +
+        'wn date. Florida pawn law counts charges per 30-day period.'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clGrayText
+      Font.Height = -13
+      Font.Name = 'Segoe UI'
+      Font.Style = []
+      ParentFont = False
+      WordWrap = True
+    end
+    object lblPeriodMonth: TLabel
+      Left = 46
+      Top = 126
+      Width = 450
+      Height = 36
+      AutoSize = False
+      Caption = 
+        'A new period starts on the pawn'#39's day each month (Feb 1, Mar 1, ' +
+        'Apr 1...). February periods are shorter than 30 days.'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clGrayText
+      Font.Height = -13
+      Font.Name = 'Segoe UI'
+      Font.Style = []
+      ParentFont = False
+      WordWrap = True
+    end
+    object rbPeriodDays: TRadioButton
+      Left = 24
+      Top = 32
+      Width = 300
+      Height = 25
+      Caption = 'Every 30 days (recommended)'
+      TabOrder = 0
+    end
+    object rbPeriodMonth: TRadioButton
+      Left = 24
+      Top = 100
+      Width = 300
+      Height = 25
+      Caption = 'Same day each month'
+      TabOrder = 1
+    end
+  end
+  object gbSalesTax: TGroupBox
+    AlignWithMargins = True
+    Left = 3
+    Top = 307
+    Width = 514
     Height = 82
     Align = alTop
     Caption = 'Sales Tax'
-    TabOrder = 1
+    TabOrder = 2
     object lblSalesTax: TLabel
       Left = 24
       Top = 40
-      Width = 69
+      Width = 63
       Height = 21
       Caption = 'Sales tax:'
     end
     object lblSalesTaxPerc: TLabel
       Left = 238
       Top = 40
-      Width = 14
+      Width = 13
       Height = 21
       Caption = '%'
     end
@@ -134,12 +196,12 @@ object frmStoreSettings: TfrmStoreSettings
   object gbWeightUnit: TGroupBox
     AlignWithMargins = True
     Left = 3
-    Top = 217
-    Width = 334
+    Top = 395
+    Width = 514
     Height = 88
     Align = alTop
     Caption = 'Default Weight Unit (new items)'
-    TabOrder = 2
+    TabOrder = 3
     object rbWeightPennyweight: TRadioButton
       Left = 24
       Top = 40

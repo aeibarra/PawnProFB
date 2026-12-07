@@ -42,6 +42,7 @@ type
     btnAddItem: TBitBtn;
     btnEditItem: TBitBtn;
     btnRemoveItem: TBitBtn;
+    btnItemPictures: TBitBtn;
     lblTotals: TLabel;
     dbgItems: TDBGrid;
     pnBottom: TPanel;
@@ -63,6 +64,7 @@ type
     procedure btnAddItemClick(Sender: TObject);
     procedure btnEditItemClick(Sender: TObject);
     procedure btnRemoveItemClick(Sender: TObject);
+    procedure btnItemPicturesClick(Sender: TObject);
     procedure qryReceiptsAfterScroll(DataSet: TDataSet);
     procedure dsLinesDataChange(Sender: TObject; Field: TField);
     procedure qryItemNewRecord(DataSet: TDataSet);
@@ -91,7 +93,7 @@ implementation
 {$R *.dfm}
 
 uses System.DateUtils, System.StrUtils, PawnDM, PawnGlobal, EnterRcvItem, EditStockReceipt, uPawnDialogs,
-  Inventory;
+  Inventory, ItemPictures;
 
 const
   // Items and their cost count only the items still there: a deleted item keeps
@@ -346,6 +348,7 @@ begin
   btnAddItem.Enabled := IsOpen;
   btnEditItem.Enabled := IsOpen and (SelectedItemNo > 0);
   btnRemoveItem.Enabled := btnEditItem.Enabled;
+  btnItemPictures.Enabled := (SelectedItemNo > 0) and ItemPicturesAvailable;
 
   if not HasReceipt then
     begin
@@ -509,6 +512,17 @@ begin
   end;
   RefreshReceipts(ReceiptNo);
   RefreshItemsScreen;
+end;
+
+{ Pictures of the selected item (Item Pictures form). Right after Add the new
+  item is already selected, so: Add, Save, Item Pictures. }
+procedure TfrmReceiveStock.btnItemPicturesClick(Sender: TObject);
+var
+  ItemNo: integer;
+begin
+  ItemNo := SelectedItemNo;
+  if ItemNo > 0 then
+    ShowItemPicturesForItem(Self, ItemNo);
 end;
 
 { Deleted items keep their line, greyed: the receipt shows what came in. The

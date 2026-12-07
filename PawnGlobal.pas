@@ -162,8 +162,8 @@ const
   IniKeyConnFBPort     = 'port';
   IniKeyConnFBCharset  = 'charset';
 
-  PawnDateCalcByDays  = 'D';
-  PawnDateCalcByMonth = 'M';
+  // PawnDateCalcByDays / PawnDateCalcByMonth ('D' / 'M'): in uPawnPeriods,
+  // with the rule they decide.
 
   LastMinorAge = 17;
 
@@ -287,6 +287,7 @@ procedure FillPrinterTrays(ComboBox: TComboBox; const APrinterName: string);
 function GetPawnStatusColor(const AStatus: string): TPawnStatusColor;
 procedure CalcTaxAndTotal(const Amount: Currency; const TaxPercent: Currency;
                           out Tax: Currency; out TotalAmount: Currency);
+function RoundCents(const Value: Currency): Currency;
 function CalcSaleDiscount(const Subtotal: Currency; IsPercent: boolean;
                           const Value: Currency): Currency;
 
@@ -1467,6 +1468,13 @@ begin
 
   // Total must always be Amount + Tax (never round total independently)
   TotalAmount := Amount + Tax;
+end;
+
+// Money to whole cents, with the same rounding as CalcTaxAndTotal. Compare
+// balances in cents: an amount stored as 1.3993 must not leave -0.0007 owed.
+function RoundCents(const Value: Currency): Currency;
+begin
+  Result := RoundTo(Value, -2);
 end;
 
 { Dollar discount for a whole sale. Value is dollars, or a percent of the

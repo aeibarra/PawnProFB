@@ -239,7 +239,6 @@ type
     procedure lbPrnRcvDateGetText(Sender: TObject; var Text: string);
   private
     LayawayBalance: Currency;
-    function CalcPaymentDueDate(const PawnDate, LastPaymentDate: TDateTime): TDateTime;
     { The receipt versions not designed yet (uPrinting.ReceiptVersionDesigned):
       each prints nothing and says so. When a layout is designed, its stub's
       body becomes the real print, to T.PrinterName (80 mm: no tray). }
@@ -375,23 +374,6 @@ begin
   AReport.Print;
 end;
 
-function TDMReports.CalcPaymentDueDate(const PawnDate, LastPaymentDate: TDateTime): TDateTime;
-var
-  Y, M, D: Word;
-  TargetDay: Word;
-begin
-  DecodeDate(PawnDate, Y, M, TargetDay);
-
-  // Step 1: one month after last payment
-  Result := IncMonth(LastPaymentDate, 1);
-
-  // Step 2: force day-of-month to match PawnDate�s day
-  DecodeDate(Result, Y, M, D);
-  if not TryEncodeDate(Y, M, TargetDay, Result) then
-    // If that day doesn�t exist (e.g. pawned 31st ? April)
-    Result := EndOfAMonth(Y, M);
-end;
-
 procedure TDMReports.PrintPaymentReceipt(PaymentNo: integer);
 var
   T: TPrintTarget;
@@ -461,7 +443,8 @@ begin
       qryPrnPayReceiptcCustId.AsString := MaskCustomerID('Florida DL', qryPrnPayReceiptCustFlDrvLic.AsString);
     end;
 
-  qryPrnPayReceiptcDueDate.AsDateTime := CalcPaymentDueDate(qryPrnPayReceiptTranDate.AsDateTime , DM.LastPaymentForTransaction(qryPrnPayReceiptTransactionNo.AsInteger));
+  // As of this payment, by the store's pawn-period setting (uPawnPeriods.PawnDueDate).
+  qryPrnPayReceiptcDueDate.AsDateTime := DM.GetPawnDueDate(qryPrnPayReceiptTransactionNo.AsInteger, qryPrnPayReceiptPayDate.AsDateTime);
 end;
 
 procedure TDMReports.PrintLAYAWAYReceipt(TransactionNo: integer);

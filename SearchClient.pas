@@ -938,7 +938,6 @@ type
     procedure popmnuItemPawnedClick(Sender: TObject);
     procedure popmnuItemUndecidedClick(Sender: TObject);
     procedure btnPrintEnvLabelClick(Sender: TObject);
-    procedure qryInvItemsAfterScroll(DataSet: TDataSet);
     procedure gridPaymentsDrawColumnCell(Sender: TObject; const Rect: TRect;
       DataCol: Integer; Column: TColumn; State: TGridDrawState);
     procedure btnNewLayawayClick(Sender: TObject);
@@ -999,6 +998,7 @@ type
     function SelectedTransactionItemCount: Integer;
     function SearchFieldFocused: boolean;
     procedure ShowClientFilters;
+    procedure GoToSearchedTicket(const TicketNo: string);
   public
 //    PoliceRptPrinter, PoliceRptPrinterBin, PayReceiptPrinterName, PayReceiptPrinterNameBin: string;
     procedure OpenClientsQuery(FName, LName: string);
@@ -1104,9 +1104,58 @@ begin
 
     pgTransactionsChange(nil);
     DM.qryCustomersAfterScroll(nil);
+    GoToSearchedTicket(Trim(edTicketNo.Text));
   finally
     Screen.Cursor := crDefault;
   end;
+end;
+
+{ A search by ticket number lands on that ticket: its tab (pawn, purchase or
+  layaway) and its row, so the clerk doesn't look for it again in a long list.
+  For the customer the search selected. Pawns and layaways have separate
+  ticket counters, so one customer can have both with the same number: the
+  newest is taken. }
+procedure TfrmClients.GoToSearchedTicket(const TicketNo: string);
+var
+  Q: TFDQuery;
+  TranNo, TabIndex: integer;
+  TranType: string;
+begin
+  if (TicketNo = '') or not DM.qryCustomers.Active or DM.qryCustomers.IsEmpty then
+    exit;
+
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := DM.ConnFB;
+    Q.SQL.Text :=
+      'SELECT FIRST 1 TRANSACTION_NO, TRAN_TYPE FROM TRANSACTIONS ' +
+      'WHERE CUST_NO = :CUST_NO AND TRAN_TICKET_NO = :TICKET_NO ' +
+      '  AND TRAN_TYPE IN (''P'', ''U'', ''L'') ' +
+      'ORDER BY TRANSACTION_NO DESC';
+    Q.ParamByName('CUST_NO').AsInteger := DM.qryCustomersCUST_NO.AsInteger;
+    Q.ParamByName('TICKET_NO').AsString := TicketNo;
+    Q.Open;
+    if Q.IsEmpty then
+      exit;
+    TranNo := Q.FieldByName('TRANSACTION_NO').AsInteger;
+    TranType := Q.FieldByName('TRAN_TYPE').AsString;
+  finally
+    Q.Free;
+  end;
+
+  if TranType = TranPurchase then
+    TabIndex := 1
+  else if TranType = TranLayaway then
+    TabIndex := 2
+  else
+    TabIndex := 0;
+  if pgTransactions.ActivePageIndex <> TabIndex then
+    begin
+      pgTransactions.ActivePageIndex := TabIndex;
+      pgTransactionsChange(nil);   // sets the tab's filter
+    end;
+
+  DM.qryTransactions.Locate('TRANSACTION_NO', TranNo, []);
 end;
 
 procedure TfrmClients.FormDestroy(Sender: TObject);
@@ -1433,7 +1482,12 @@ begin
     frmEnterTransaction.NewRow := NewTransaction;
     // Plain add/edit -- copy-items mode stays off (default).
     frmEnterTransaction.btnGetPawnAddingAllItemCost.Enabled := EnableCalcPawnAmountFromItemsCost;
-    frmEnterTransaction.ShowModal;
+    // A changed loan amount rebuilds the payments' balances: show them.
+    if (frmEnterTransaction.ShowModal = mrOk) and DM.qryPayments.Active then
+      begin
+        DM.qryPayments.Close;
+        DM.qryPayments.Open;
+      end;
     GetPaymentDueDateBalanceMessage;
   finally
     FreeAndNil(frmEnterTransaction);
@@ -1594,6 +1648,9 @@ begin
 end;
 
 procedure TfrmClients.btnPayDeleteClick(Sender: TObject);
+var
+  TranNo: integer;
+  StartedFBTrans: Boolean;
 begin
   if IsInactiveLayawaySelected then
     begin
@@ -1601,14 +1658,46 @@ begin
       exit;
     end;
 
-  if MessageDlg('Are you sure you wish to delete this Payment?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+  if MessageDlg('Are you sure you wish to delete this Payment?', mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+    exit;
+
+  if pgTransactions.ActivePageIndex = 2 then //Layaway
     begin
       DM.qryPayments.Delete;
-      case pgTransactions.ActivePageIndex of
-      0: GetPaymentDueDateBalanceMessage; //Pawn
-      2: DM.RecalcLayawayPBalance; //Layaway
-      end;
+      DM.RecalcLayawayPBalance;
+      exit;
     end;
+
+  // Pawn: the delete and the new balances (the pawn's and every later
+  // payment's) are saved together or not at all.
+  TranNo := DM.qryTransactionsTRANSACTION_NO.AsInteger;
+  StartedFBTrans := False;
+  if not DM.ConnFB.InTransaction then
+    begin
+      DM.ConnFB.StartTransaction;
+      StartedFBTrans := True;
+    end;
+  try
+    DM.qryPayments.Delete;
+    DM.RebuildPawnBalances(TranNo);
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Commit;
+  except
+    if StartedFBTrans and DM.ConnFB.InTransaction then
+      DM.ConnFB.Rollback;
+    // The delete may be undone: show what is saved.
+    if DM.qryTransactions.State in dsEditModes then
+      DM.qryTransactions.Cancel;
+    RefreshCurrentTransaction;
+    DM.qryPayments.Close;
+    DM.qryPayments.Open;
+    raise;
+  end;
+
+  DM.qryPayments.Close;     // the rebuilt payment balances
+  DM.qryPayments.Open;
+  if pgTransactions.ActivePageIndex = 0 then //Pawn
+    GetPaymentDueDateBalanceMessage;
 end;
 
 procedure TfrmClients.btnPrintEnvLabelClick(Sender: TObject);
@@ -2270,12 +2359,6 @@ begin
   btnReactivatePurchase.Visible := (Unclassified = 0) and (Classified > 0) and (Locked = 0);
 end;
 
-procedure TfrmClients.qryInvItemsAfterScroll(DataSet: TDataSet);
-begin
-  lblNextPaymentInfo.Caption := DM.qryTransactionscPawnNextMinPayment.AsString;
-  lblNextPaymentInfoItems.Caption := DM.qryTransactionscPawnNextMinPayment.AsString;
-end;
-
 // FB IDENTITY assigns INV_ITEM_NO on Post; barcode is derived from it, so it
 // has to be set after the insert lands. The barcode-empty guard stops the
 // inner Post from re-firing this handler indefinitely.
@@ -2579,7 +2662,9 @@ begin
     DM.DeleteWithLog(SaleNos, Reason,
       procedure
       begin
-        ExecSQLStatementFB('delete from IMAGES_DATA where IMAG_REF_TO_ROW_NO=' + IntToStr(ItemNo));
+        // Item pictures only: a customer's ID photo can have the same row number.
+        DM.ConnFB.ExecSQL('DELETE FROM IMAGES_DATA WHERE IMAGE_TYPE_NO = :T AND IMAG_REF_TO_ROW_NO = :I',
+                          [ImageType_ItemPicture, ItemNo]);
         qryInvItems.Delete;
       end);
   except

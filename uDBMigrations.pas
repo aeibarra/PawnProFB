@@ -37,7 +37,7 @@ uses
 
 const
   // Bump this whenever a new Step<N>_* is added below.
-  CURRENT_DB_VERSION = 17;
+  CURRENT_DB_VERSION = 18;
 
 { Ensures the connected database is at CURRENT_DB_VERSION, applying any pending
   steps. Raises on failure — the caller must treat that as fatal (do not run the
@@ -796,6 +796,28 @@ begin
     'UPDATE ITEM_STATUS SET STATUS_DESC = ''For Sale'' WHERE STATUS = ''S'' AND STATUS_DESC = ''Sale''');
 end;
 
+{ v18: layaway tax in whole cents (beta review item 5). The layaway screen
+  saved tax unrounded ($19.99 at 7% = 1.3993), so paying the $21.39 shown left
+  -0.0007 and asked "paying more than the balance". The app now rounds at save
+  and compares in cents; this rounds what is already stored -- the tax, the
+  layaway's balance and its payments' balances -- with one rounding, so they
+  still agree. Only rows not already in cents are touched: idempotent.
+
+  Mirror of Schema/Migrations/PawnPro_FB5_RoundLayawayTax.sql. }
+procedure Step18_RoundLayawayTax(Conn: TFDConnection);
+begin
+  ExecDDL(Conn,
+    'UPDATE TRANSACTIONS SET TRAN_SALES_TAX = ROUND(TRAN_SALES_TAX, 2) ' +
+    'WHERE TRAN_TYPE = ''L'' AND TRAN_SALES_TAX <> ROUND(TRAN_SALES_TAX, 2)');
+  ExecDDL(Conn,
+    'UPDATE TRANSACTIONS SET PRINC_BALANCE = ROUND(PRINC_BALANCE, 2) ' +
+    'WHERE TRAN_TYPE = ''L'' AND PRINC_BALANCE <> ROUND(PRINC_BALANCE, 2)');
+  ExecDDL(Conn,
+    'UPDATE PAYMENTS SET PRINC_BALANCE = ROUND(PRINC_BALANCE, 2) ' +
+    'WHERE PRINC_BALANCE <> ROUND(PRINC_BALANCE, 2) AND TRANSACTION_NO IN ' +
+    '(SELECT TRANSACTION_NO FROM TRANSACTIONS WHERE TRAN_TYPE = ''L'')');
+end;
+
 procedure Step14_DeletedRecordsLog(Conn: TFDConnection);
 begin
   if not RelationExists(Conn, 'INVENTORY_ITEMS_DELETED') then
@@ -1137,7 +1159,13 @@ begin
     SetDbVersion(Conn, 17);
   end;
 
-  // Future steps: if V < 18 then begin Step18_...(Conn); SetDbVersion(Conn, 18); end;
+  if V < 18 then
+  begin
+    Step18_RoundLayawayTax(Conn);
+    SetDbVersion(Conn, 18);
+  end;
+
+  // Future steps: if V < 19 then begin Step19_...(Conn); SetDbVersion(Conn, 19); end;
 end;
 
 end.

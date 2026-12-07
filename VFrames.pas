@@ -114,6 +114,10 @@ TYPE
                     JPG           : TJPEGImage;
                     MemStream     : TMemoryStream;
                     fImageUnpacked: boolean;
+                    { PawnPro fix (beta review item 22): the last frame could not
+                      be turned into a picture (format or size not understood).
+                      The bitmap then still holds an older frame. }
+                    fFrameUnreadable: boolean;
                     { PawnPro fix -- teardown barrier for the driver-thread
                       callback. CallBack is invoked by DirectShow on the capture
                       thread and writes object fields, GetMem/FreeMems the frame
@@ -143,6 +147,7 @@ TYPE
                     property      VideoRunning : boolean read fVideoRunning;
                     property      VideoWidth: integer read fWidth;
                     property      VideoHeight: integer read fHeight;
+                    property      LastFrameUnreadable: boolean read fFrameUnreadable;
                     property      OnNewVideoFrame : TNewVideoFrameEvent read fOnNewFrame write fOnNewFrame;
                     property      FramesPerSecond: double read fFPS;
                     property      FramesSkipped: integer read fSkipCnt;
@@ -544,6 +549,7 @@ begin
   f30FrameTick   := 0;
   fFPS           := 0;
   fImageUnpacked := false;
+  fFrameUnreadable := false;
 
   Result := 0;
   if assigned(VideoSample) then
@@ -742,6 +748,7 @@ begin
   IF pData = nil
     then exit;
   Unknown := false;
+  fFrameUnreadable := true;  // until this frame is unpacked
   try
     Case fFourCC OF
       0           :  BEGIN
@@ -791,14 +798,13 @@ begin
       begin
         IF fFourCC = 0
           then FourCCSt := 'RGB'
-          else begin
-            FourCCSt := '    ';
-            move(fFourCC, FourCCSt[1], 4);
-          end;
-        FBitmap.Canvas.TextOut(0,  0, 'Unknown compression');
+          else FourCCSt := Char(fFourCC and $FF) + Char((fFourCC shr 8) and $FF) +
+                           Char((fFourCC shr 16) and $FF) + Char((fFourCC shr 24) and $FF);
+        FBitmap.Canvas.TextOut(0,  0, 'This camera picture can''t be read. Choose another resolution.');
         FBitmap.Canvas.TextOut(0, FBitmap.Canvas.TextHeight('X'), 'DataSize: '+INtToStr(Size)+'  FourCC: '+FourCCSt);
       end;
 
+    fFrameUnreadable := Unknown;
     fImageUnpacked := true;
   except
   end;

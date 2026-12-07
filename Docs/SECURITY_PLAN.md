@@ -216,6 +216,17 @@ Scheme (hybrid envelope, `COMMON\Nvv.Crypto.FileEnvelope.pas`):
 3. Output is `PawnPro_<ts>.fbk.enc`; the plaintext `.fbk` is securely deleted;
    the 7 newest `.enc` are retained.
 
+Where (since beta review item 9, 2026-12-04): the `.fbk` is written and
+encrypted in a **local work folder** next to the database
+(`<database folder>\BackupWork`, e.g. `C:\DB\BackupWork`, found through
+`MON$DATABASE_NAME`), never in the backup folder. Only the finished `.enc` is
+copied to the backup folder, under a `.tmp` name, size-checked, then renamed.
+The work folder is emptied after every run, also on failure (and at the start
+of the next run, for a run that died); a leftover `.tmp` on the backup drive
+is deleted by the next backup there. Old backups are pruned only after a
+success. Before, an encryption failure or a full/unplugged USB drive could
+leave the plaintext `.fbk` on the backup drive.
+
 Properties:
 
 - The store never handles a key or password. Encryption is automatic and uses
@@ -237,7 +248,7 @@ it if `vendor_public.key` is absent, so the secret-only vault works as-is. See
 `Tools\HOW_TO_RECOVER_FROM_BACKUP.txt`.
 
 Caveats: gbak must write a plaintext `.fbk` before it is encrypted+deleted (a
-brief on-disk window). Image-folder backups remain plaintext (out of scope for
+brief window, on the database PC's own disk only). Image-folder backups remain plaintext (out of scope for
 now). Losing `vendor_secret.key` makes **all** stores' backups unrecoverable —
 keep the vault USB backed up.
 

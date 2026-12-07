@@ -97,6 +97,12 @@ type
   private
     FRunning: Boolean;
     FCancelled: Boolean;
+    /// The current run goes to the LeadsOnline SANDBOX. Read once per run and
+    /// used both to pick the endpoint and to skip the history, so the two can
+    /// never disagree. A sandbox send saves NO history (tickets or photos):
+    /// a row saying "accepted" would take the ticket off the list and it would
+    /// never reach the real system. Beta review item 7.
+    FSandboxRun: Boolean;
     /// While set, the grid shows only the ticked rows. Turned on when a run
     /// starts so the operator watches exactly what is being sent, rather than
     /// the worked rows scrolling away among thousands of untouched ones.
@@ -130,16 +136,24 @@ type
     procedure SetAllSelected(AValue: Boolean);
     procedure SetRunning(AValue: Boolean);
     procedure SetRowOutcome(const AOutcome, ADetail: string);
+    /// Added to the end-of-run message when the run went to the sandbox.
+    function SandboxNote: string;
     procedure RecordSubmission(ATransactionNo: Integer; const ATicketType, ATicketNumber, ATicketDateTime: string; AErrorCode: Integer; const AErrorResponse: string; AIsVoid: Boolean);
     /// One ticket. AClient is owned by the caller and reused across the whole
     /// run -- building one per ticket would open a fresh connection per row.
     function SubmitOne(AClient: TLeadsOnlineClient; ATransactionNo: Integer; out ATransportError: string): TSubmitOutcome;
+    /// A ticket LeadsOnline already holds: uploads only its photos that have
+    /// not gone, with the key it was sent with. Beta review item 8.
+    function SubmitPhotosOnly(AClient: TLeadsOnlineClient; ATransactionNo: Integer;
+      AHeldKey: TDataSet; out ATransportError: string): TSubmitOutcome;
     /// Uploads this ticket's photos immediately after it is accepted, using the
     /// key that was actually sent. An image failure never turns an accepted
     /// ticket into a failed one: the transaction is reported either way, and
     /// that is the part that matters legally.
+    /// ATransportError: the last upload that never reached LeadsOnline ('' if
+    /// every one got an answer).
     procedure UploadImagesFor(AClient: TLeadsOnlineClient; ATransactionNo: Integer;
-      AKey: TicketKey; out ASent, AFailed: Integer);
+      AKey: TicketKey; out ASent, AFailed: Integer; out ATransportError: string);
     procedure RecordImageSent(ATransactionNo, AImagesDataNo: Integer;
       const ACategory: string; AItemIndex: Integer; AItemIndexNull: Boolean;
       const AServerFilename: string; AErrorCode: Integer; const AErrorResponse: string);
@@ -172,6 +186,11 @@ const
   OutcomeFailed   = 'Failed';
   OutcomeSkipped  = 'Skipped';
   OutcomeTooOld   = 'Too old';
+  /// A ticket LeadsOnline already holds, listed again because some of its
+  /// photos never went (a failed or cancelled upload, or a photo taken after
+  /// the ticket was sent). Shown as "Photos pending (n)". Beta review item 8.
+  OutcomePhotosPending = 'Photos pending';
+  OutcomePhotosSent    = 'Photos sent';
 
   /// LeadsOnline error 7 -- ticketDateTime outside the window they keep.
   LeadsErrTicketDateOutOfRange = 7;
@@ -214,6 +233,12 @@ const
     Everything else -- a bad field, a timeout that got as far as a Response --
     stays a candidate.
 
+    A HELD ticket (0, 6, 13) comes back while any of its photos has not gone
+    -- an upload that failed, was cancelled or cut off, or a photo taken after
+    the ticket was sent -- and is then sent as photos only (SubmitPhotosOnly).
+    A photo LeadsOnline keep refusing keeps the ticket listed; the store can
+    exclude it. Beta review item 8.
+
     The date predicate is appended only for the date-range scope -- see
     LoadCandidates. Everyday use is "everything not sent yet", with no date
     filter at all; the range exists for a store coming onto LeadsOnline with
@@ -241,13 +266,18 @@ const
     '                             AND SI.IMAGES_DATA_NO = IM.IMAGES_DATA_NO' +
     '                             AND SI.ERROR_CODE = 0)) AS ITEM_IMAGE_COUNT,' +
     // 0 or 1. A customer photographed several times over the years has several
-    // rows, but only the most recent is ever sent.
+    // rows, but only the most recent is ever sent. For a ticket LeadsOnline
+    // already holds, "most recent" means as of when it was sent: an ID photo
+    // taken later belongs to the customer's later tickets, and counting it here
+    // would bring every old ticket of theirs back onto the list.
     '       (SELECT COUNT(*) FROM IMAGES_DATA IM2' +
     '        WHERE IM2.IMAGE_TYPE_NO = 1' +
     '          AND IM2.IMAG_REF_TO_ROW_NO = T1.CUST_NO' +
     '          AND IM2.IMAGES_DATA_NO = (SELECT MAX(IM4.IMAGES_DATA_NO) FROM IMAGES_DATA IM4' +
     '                                     WHERE IM4.IMAGE_TYPE_NO = 1' +
-    '                                       AND IM4.IMAG_REF_TO_ROW_NO = T1.CUST_NO)' +
+    '                                       AND IM4.IMAG_REF_TO_ROW_NO = T1.CUST_NO' +
+    '                                       AND (S.ERROR_CODE IS NULL OR S.ERROR_CODE NOT IN (0, 6, 13)' +
+    '                                            OR IM4.CREATED <= S.SUBMITTED_AT))' +
     '          AND NOT EXISTS (SELECT 1 FROM LEADS_SOAP_IMAGE_SENT SI2' +
     '                           WHERE SI2.TRANSACTION_NO = T1.TRANSACTION_NO' +
     '                             AND SI2.IMAGES_DATA_NO = IM2.IMAGES_DATA_NO' +
@@ -262,7 +292,29 @@ const
     '   AND NOT EXISTS (SELECT 1 FROM LEADS_SOAP_EXCLUDED X' +
     '                    WHERE X.TRANSACTION_NO = T1.TRANSACTION_NO)' +
     '   AND (S.ID IS NULL OR S.ERROR_CODE IS NULL' +
-    '        OR S.ERROR_CODE NOT IN (0, 6, 7, 13))';
+    '        OR S.ERROR_CODE NOT IN (0, 6, 7, 13)' +
+    // Held by LeadsOnline, but a photo has not gone: listed again until it
+    // has (beta review item 8). The same two rules as the counts above.
+    '        OR (S.ERROR_CODE IN (0, 6, 13) AND (' +
+    '             EXISTS (SELECT 1 FROM IMAGES_DATA IMP' +
+    '                       JOIN INVENTORY_ITEMS IP ON IP.INV_ITEM_NO = IMP.IMAG_REF_TO_ROW_NO' +
+    '                      WHERE IMP.IMAGE_TYPE_NO = 2' +
+    '                        AND IP.TRANSACTION_NO = T1.TRANSACTION_NO' +
+    '                        AND NOT EXISTS (SELECT 1 FROM LEADS_SOAP_IMAGE_SENT SP' +
+    '                                         WHERE SP.TRANSACTION_NO = T1.TRANSACTION_NO' +
+    '                                           AND SP.IMAGES_DATA_NO = IMP.IMAGES_DATA_NO' +
+    '                                           AND SP.ERROR_CODE = 0))' +
+    '          OR EXISTS (SELECT 1 FROM IMAGES_DATA IDP' +
+    '                      WHERE IDP.IMAGE_TYPE_NO = 1' +
+    '                        AND IDP.IMAG_REF_TO_ROW_NO = T1.CUST_NO' +
+    '                        AND IDP.IMAGES_DATA_NO = (SELECT MAX(IDQ.IMAGES_DATA_NO) FROM IMAGES_DATA IDQ' +
+    '                                                   WHERE IDQ.IMAGE_TYPE_NO = 1' +
+    '                                                     AND IDQ.IMAG_REF_TO_ROW_NO = T1.CUST_NO' +
+    '                                                     AND IDQ.CREATED <= S.SUBMITTED_AT)' +
+    '                        AND NOT EXISTS (SELECT 1 FROM LEADS_SOAP_IMAGE_SENT SQ' +
+    '                                         WHERE SQ.TRANSACTION_NO = T1.TRANSACTION_NO' +
+    '                                           AND SQ.IMAGES_DATA_NO = IDP.IMAGES_DATA_NO' +
+    '                                           AND SQ.ERROR_CODE = 0)))))';
 
   { Marks one transaction as never-to-be-sent.
 
@@ -325,7 +377,13 @@ const
     '                                  WHERE T.TRANSACTION_NO = :TransactionNo)' +
     '   AND IM2.IMAGES_DATA_NO = (SELECT MAX(IM3.IMAGES_DATA_NO) FROM IMAGES_DATA IM3' +
     '                              WHERE IM3.IMAGE_TYPE_NO = 1' +
-    '                                AND IM3.IMAG_REF_TO_ROW_NO = IM2.IMAG_REF_TO_ROW_NO)' +
+    '                                AND IM3.IMAG_REF_TO_ROW_NO = IM2.IMAG_REF_TO_ROW_NO' +
+    // As of the accepted send, as in the candidate list. On a first send the
+    // submission row was written a moment ago, so this is simply the newest.
+    '                                AND NOT EXISTS (SELECT 1 FROM LEADS_SOAP_SUBMISSION SC' +
+    '                                                 WHERE SC.TRANSACTION_NO = :TransactionNo' +
+    '                                                   AND SC.ERROR_CODE IN (0, 6, 13)' +
+    '                                                   AND IM3.CREATED > SC.SUBMITTED_AT))' +
     '   AND NOT EXISTS (SELECT 1 FROM LEADS_SOAP_IMAGE_SENT S2' +
     '                    WHERE S2.TRANSACTION_NO = :TransactionNo' +
     '                      AND S2.IMAGES_DATA_NO = IM2.IMAGES_DATA_NO' +
@@ -338,6 +396,13 @@ const
     '  VALUES (:TransactionNo, :ImagesDataNo, :ImageCategory, :ItemIndex,' +
     '          :ServerFilename, CURRENT_TIMESTAMP, :ErrorCode, :ErrorResponse)' +
     '  MATCHING (TRANSACTION_NO, IMAGES_DATA_NO)';
+
+  { The key a held ticket was sent with -- the only handle on it at LeadsOnline
+    (see SQLRecordSubmission). Read for a photos-only send. }
+  SQLHeldTicketKey =
+    'SELECT TICKET_TYPE, TICKET_NUMBER, TICKET_DATETIME FROM LEADS_SOAP_SUBMISSION' +
+    ' WHERE TRANSACTION_NO = :TransactionNo' +
+    '   AND ERROR_CODE IN (0, 6, 13)';
 
   SQLCandidatesDateFilter = '   AND T1.TRAN_DATE BETWEEN :DateFrom AND :DateTo';
 
@@ -424,6 +489,13 @@ begin
     Result := Result + Format('%d image(s) sent', [ASent])
   else
     Result := Result + Format('%d image(s) sent, %d failed', [ASent, AFailed]);
+end;
+
+/// LeadsOnline hold the ticket: accepted (0), or already there from another
+/// source (6) or an earlier submit (13). See ResultIsAlreadyAccepted.
+function IsHeldCode(ACode: Integer): Boolean;
+begin
+  Result := (ACode = 0) or (ACode = 6) or (ACode = 13);
 end;
 
 function OpenSQL(const ASQL: string): TFDQuery;
@@ -709,7 +781,16 @@ begin
 
           // Carry a previous failure forward so the operator can see WHY this
           // row is still here rather than having to submit it to find out.
-          if not Q.FieldByName('LAST_ERROR_CODE').IsNull then
+          if (not Q.FieldByName('LAST_ERROR_CODE').IsNull) and
+             IsHeldCode(Q.FieldByName('LAST_ERROR_CODE').AsInteger) then
+          begin
+            clnTickets.FieldByName(ColOutcome).AsString := Format('%s (%d)',
+              [OutcomePhotosPending, Q.FieldByName(ColItemImages).AsInteger +
+                                     Q.FieldByName(ColIdImages).AsInteger]);
+            clnTickets.FieldByName(ColDetail).AsString :=
+              'LeadsOnline already has this ticket. Only its photos will be sent.';
+          end
+          else if not Q.FieldByName('LAST_ERROR_CODE').IsNull then
           begin
             Prev := Trim(Q.FieldByName('LAST_ERROR_RESPONSE').AsString);
             clnTickets.FieldByName(ColOutcome).AsString := OutcomeFailed;
@@ -818,7 +899,8 @@ begin
     Outcome := clnTickets.FieldByName(ColOutcome).AsString;
     if Outcome = OutcomeFailed then
       grdTickets.Canvas.Font.Color := clRed
-    else if (Outcome = OutcomeSent) or (Outcome = OutcomeAlready) then
+    else if (Outcome = OutcomeSent) or (Outcome = OutcomeAlready) or
+            (Outcome = OutcomePhotosSent) then
       grdTickets.Canvas.Font.Color := clGreen
     else if (Outcome = OutcomeTooOld) or (Outcome = OutcomeSkipped) then
       // Settled, but nothing was reported -- neither success nor a problem to
@@ -1079,12 +1161,25 @@ begin
   // Freeze the whole scope group while sending -- changing the selection
   // mid-run would reload the grid out from under the loop.
   gbExportTranSelection.Enabled := not AValue;
+  // The window answers clicks in the middle of a ticket, so Cancel works
+  // between photos (beta review item 26). The grid takes none: a click on
+  // another row would move the row the result is written to. Nor do the
+  // buttons that open other screens.
+  grdTickets.Enabled := not AValue;
+  bnViewSentTickets.Enabled := not AValue;
+  btnNotifyNoTransactions.Enabled := not AValue;
   pbSubmit.Visible := AValue;
+  // The icon changes with the caption: a Cancel with the exit door icon was
+  // easy to take for Close (user request, beta review item 26).
   if AValue then
-    btnExit.Caption := ' &Cancel'
+  begin
+    btnExit.Caption := ' &Cancel';
+    btnExit.ImageName := 'Cancel3';
+  end
   else
   begin
     btnExit.Caption := ' &Close';
+    btnExit.ImageName := 'actExit';
     lblProgress.Caption := '';
   end;
 end;
@@ -1103,6 +1198,8 @@ procedure TfrmLeadsOnlineSoapExport.RecordSubmission(ATransactionNo: Integer;
 var
   Q: TFDQuery;
 begin
+  if FSandboxRun then
+    Exit;   // a test send: nothing saved, the ticket stays listed for the real send
   Q := TFDQuery.Create(nil);
   try
     Q.Connection := DM.ConnFB;
@@ -1126,6 +1223,8 @@ procedure TfrmLeadsOnlineSoapExport.RecordImageSent(ATransactionNo, AImagesDataN
 var
   Q: TFDQuery;
 begin
+  if FSandboxRun then
+    Exit;   // a test send: the photos go again on the real send
   Q := NewQuery(SQLRecordImageSent);
   try
     Q.ParamByName('TransactionNo').AsInteger := ATransactionNo;
@@ -1145,7 +1244,8 @@ begin
 end;
 
 procedure TfrmLeadsOnlineSoapExport.UploadImagesFor(AClient: TLeadsOnlineClient;
-  ATransactionNo: Integer; AKey: TicketKey; out ASent, AFailed: Integer);
+  ATransactionNo: Integer; AKey: TicketKey; out ASent, AFailed: Integer;
+  out ATransportError: string);
 var
   Q: TFDQuery;
   Bytes: TBytes;
@@ -1159,6 +1259,7 @@ var
 begin
   ASent := 0;
   AFailed := 0;
+  ATransportError := '';
   ConsecutiveFail := 0;
 
   if not Assigned(GetImageBytesProc) then
@@ -1173,6 +1274,10 @@ begin
     // Cancel is honoured BETWEEN images, not just between tickets. Each upload
     // carries the client's own retry, so a ticket with several photos on a dead
     // line would otherwise ignore the button for minutes and read as a hang.
+    // A click only reaches FCancelled when messages are let through: here (a
+    // click during the ticket itself) and after each photo below. Until beta
+    // review item 26 neither was, and Cancel waited for the whole ticket.
+    Application.ProcessMessages;
     while (not Q.Eof) and (not FCancelled) and
           (ConsecutiveFail < MaxConsecutiveImageFailures) do
     begin
@@ -1231,11 +1336,21 @@ begin
       begin
         // Never reached the service. Nothing recorded, for the same reason a
         // ticket is not: we do not know whether they got it, and leaving no row
-        // means the next run offers it again.
+        // means the next run offers it again (as Photos pending).
         Inc(AFailed);
         Inc(ConsecutiveFail);
+        ATransportError := Err;
       end;
 
+      Application.ProcessMessages;   // a Cancel click, between photos
+      Q.Next;
+    end;
+
+    // Photos not tried (Cancel, or the line went down) count as failed, so the
+    // row does not read "sent" while some are still to go. They go next run.
+    while not Q.Eof do
+    begin
+      Inc(AFailed);
       Q.Next;
     end;
   finally
@@ -1246,14 +1361,25 @@ end;
 function TfrmLeadsOnlineSoapExport.SubmitOne(AClient: TLeadsOnlineClient;
   ATransactionNo: Integer; out ATransportError: string): TSubmitOutcome;
 var
-  Header, Items, Stones: TFDQuery;
+  Header, Items, Stones, Held: TFDQuery;
   T: Ticket;
   Res: TLeadsOnlineResult;
-  Err, TicketTypeName, TicketNumber, TicketDateTime: string;
+  Err, TicketTypeName, TicketNumber, TicketDateTime, ImgTransportErr: string;
   Reached, IsVoid: Boolean;
   ImgSent, ImgFailed: Integer;
 begin
   ATransportError := '';
+
+  // Already held by LeadsOnline (decided from the history, not the grid): the
+  // ticket is not sent again, only the photos that have not gone.
+  Held := OpenForTransaction(SQLHeldTicketKey, ATransactionNo);
+  try
+    if not Held.IsEmpty then
+      Exit(SubmitPhotosOnly(AClient, ATransactionNo, Held, ATransportError));
+  finally
+    Held.Free;
+  end;
+
   Header := nil; Items := nil; Stones := nil; T := nil;
   try
     Header := OpenForTransaction(SQLTicketHeader, ATransactionNo);
@@ -1320,7 +1446,8 @@ begin
       // one operator action for the whole job. They are attempted for an
       // already-held ticket too: the ticket exists on their side either way,
       // and its photos may never have made it.
-      UploadImagesFor(AClient, ATransactionNo, T.key, ImgSent, ImgFailed);
+      // A photo that did not go keeps the ticket listed as Photos pending.
+      UploadImagesFor(AClient, ATransactionNo, T.key, ImgSent, ImgFailed, ImgTransportErr);
 
       if ResultIsAlreadyAccepted(Res) then
         SetRowOutcome(OutcomeAlready, DescribeImages(ImgSent, ImgFailed, Res.Text))
@@ -1348,6 +1475,61 @@ begin
     Stones.Free;
     Items.Free;
     Header.Free;
+  end;
+end;
+
+function TfrmLeadsOnlineSoapExport.SubmitPhotosOnly(AClient: TLeadsOnlineClient;
+  ATransactionNo: Integer; AHeldKey: TDataSet; out ATransportError: string): TSubmitOutcome;
+var
+  Key: TicketKey;
+  TypeName: string;
+  ImgSent, ImgFailed: Integer;
+const
+  HeldPrefix = 'Ticket already sent';
+begin
+  ATransportError := '';
+  // The key exactly as it was sent (see SQLRecordSubmission), never rebuilt
+  // from the transaction: an edited ticket number would address a ticket
+  // LeadsOnline never saw.
+  Key := TicketKey.Create;
+  try
+    TypeName := Trim(AHeldKey.FieldByName('TICKET_TYPE').AsString);
+    if SameText(TypeName, 'Pawn') then
+      Key.ticketType := TicketType.Pawn
+    else if SameText(TypeName, 'Buy') then
+      Key.ticketType := TicketType.Buy
+    else
+    begin
+      SetRowOutcome(OutcomeSkipped, 'The saved ticket type "' + TypeName + '" is not known.');
+      Exit(soSkipped);
+    end;
+    Key.ticketnumber := AHeldKey.FieldByName('TICKET_NUMBER').AsString;
+    Key.ticketDateTime := AHeldKey.FieldByName('TICKET_DATETIME').AsString;
+
+    UploadImagesFor(AClient, ATransactionNo, Key, ImgSent, ImgFailed, ATransportError);
+  finally
+    Key.Free;
+  end;
+
+  if (ImgSent = 0) and (ImgFailed = 0) then
+  begin
+    // Another PC sent them since the list was loaded.
+    SetRowOutcome(OutcomeAlready, HeldPrefix + ' — no photos left to send');
+    Result := soSkipped;
+  end
+  else if ImgFailed = 0 then
+  begin
+    SetRowOutcome(OutcomePhotosSent, DescribeImages(ImgSent, 0, HeldPrefix));
+    Result := soAccepted;
+  end
+  else
+  begin
+    // Stays listed as Photos pending for the next run.
+    SetRowOutcome(OutcomeFailed, DescribeImages(ImgSent, ImgFailed, HeldPrefix));
+    if (ImgSent = 0) and (ATransportError <> '') then
+      Result := soUnreachable   // counts toward stopping the run when the line is down
+    else
+      Result := soRejected;
   end;
 end;
 
@@ -1399,10 +1581,11 @@ begin
   pbSubmit.Max := Total;
   // One client for the whole run: one connection, and the endpoint/credentials
   // are resolved once rather than per ticket.
+  FSandboxRun := DM.qryStoreLEADS_ONLINE_USE_SANDBOX.AsBoolean;
   Client := TLeadsOnlineClient.Create(StoreId,
               Trim(DM.qryStoreLEADS_ONLINE_API_USER.AsString),
               DM.qryStoreLEADS_ONLINE_API_PASSWORD.AsString,
-              DM.qryStoreLEADS_ONLINE_USE_SANDBOX.AsBoolean);
+              FSandboxRun);
   try
     clnTickets.DisableControls;
     try
@@ -1416,6 +1599,11 @@ begin
           lblProgress.Caption := Format('Submitting %d of %d  (ticket %s)',
             [Done, Total, clnTickets.FieldByName('TRAN_TICKET_NO').AsString]);
           pbSubmit.Position := Done;
+          // Paint the progress -- and, on the first ticket, the Cancel caption --
+          // before the call below holds the window. It used to show only after
+          // the first ticket, so with one ticket there was never a Cancel
+          // (beta review item 26).
+          Application.ProcessMessages;
 
           BM := clnTickets.GetBookmark;
           try
@@ -1482,8 +1670,7 @@ begin
     Screen.Cursor := crHourGlass;
     try
       TransportErr := DiagnoseEndpoint(
-        IfThen(DM.qryStoreLEADS_ONLINE_USE_SANDBOX.AsBoolean,
-               LeadsOnlineSandboxURL, LeadsOnlineProductionURL));
+        IfThen(FSandboxRun, LeadsOnlineSandboxURL, LeadsOnlineProductionURL));
     finally
       Screen.Cursor := crDefault;
     end;
@@ -1500,13 +1687,25 @@ begin
   end
   else if FCancelled then
     PawnWarn(Format('Cancelled after %d of %d.%s%s accepted, %s failed.',
-      [Done, Total, sLineBreak, Ok.ToString, Failed.ToString]))
+      [Done, Total, sLineBreak, Ok.ToString, Failed.ToString]) + SandboxNote)
   else if Failed = 0 then
-    PawnInfo(Format('All %d transaction(s) accepted by LeadsOnline.', [Ok]))
+    PawnInfo(Format('All %d transaction(s) accepted by LeadsOnline.', [Ok]) + SandboxNote)
   else
     PawnWarn(Format('%d accepted, %d failed.%s%s',
       [Ok, Failed, sLineBreak + sLineBreak,
-       'Failed rows keep their reason in the grid and stay selectable for a retry.']));
+       'Failed rows keep their reason in the grid and stay selectable for a retry.']) +
+      SandboxNote);
+end;
+
+function TfrmLeadsOnlineSoapExport.SandboxNote: string;
+begin
+  if FSandboxRun then
+    Result := sLineBreak + sLineBreak +
+      'SANDBOX: this was the LeadsOnline test system. Nothing was reported to ' +
+      'law enforcement and nothing was saved here, so these transactions stay ' +
+      'on the list for the real send.'
+  else
+    Result := '';
 end;
 
 end.

@@ -284,6 +284,16 @@ begin
       exit;
     end;
 
+  { Beta review item 22: a frame the camera code can't read leaves an older
+    frame in the bitmap with an error line drawn on it -- never save that. }
+  if VideoImage.LastFrameUnreadable then
+    begin
+      PawnWarn('The camera picture can''t be read in this resolution. ' +
+        'Choose another resolution, then take the picture again.',
+        'Capture Picture', Self);
+      exit;
+    end;
+
   Jpg := TJPEGImage.Create;
   try
     Jpg.CompressionQuality := 90;
@@ -332,22 +342,29 @@ begin
   WriteToIni(GlobalIniFile, SaveCameraSec, SaveCameraItem, ComboBox_Cams.ItemIndex.ToString);
 end;
 
+{ Beta review item 22: the resolution is saved by its name in the list (e.g.
+  "1920*1080  (YUY2)") and applied when the camera opens. It used to be saved
+  by its place in the list and only shown in the box, so the box could say
+  1920*1080 while the camera ran at its default size; a place in the list also
+  means another size on another camera. An old saved number is ignored. }
 procedure TfrmCapturePicFromCamera.SelectSavedCamResolution;
 var
-  SelCamIndexStr: string;
   Idx: integer;
 begin
-  SelCamIndexStr := ReadFromIni(GlobalIniFile, SaveCameraResSec, SaveCameraResItem);
-  if TryStrToInt(SelCamIndexStr, Idx) then
-    begin
-      if (ComboBox1.Items.Count - 1) >= Idx then
-        ComboBox1.ItemIndex := Idx;
-    end;
+  Idx := ComboBox1.Items.IndexOf(Trim(ReadFromIni(GlobalIniFile, SaveCameraResSec, SaveCameraResItem)));
+  if Idx < 0 then
+    exit;
+  ComboBox1.ItemIndex := Idx;
+  // The list is filled only once the camera has started (VideoRunning is
+  // never set by VFrames, so it can't be used here).
+  if Assigned(VideoImage) then
+    VideoImage.SetResolutionByIndex(Idx);
 end;
 
 procedure TfrmCapturePicFromCamera.SaveCamResolution;
 begin
-  WriteToIni(GlobalIniFile, SaveCameraResSec, SaveCameraResItem, ComboBox1.ItemIndex.ToString);
+  if ComboBox1.ItemIndex >= 0 then
+    WriteToIni(GlobalIniFile, SaveCameraResSec, SaveCameraResItem, ComboBox1.Items[ComboBox1.ItemIndex]);
 end;
 
 procedure TfrmCapturePicFromCamera.InitFrame;

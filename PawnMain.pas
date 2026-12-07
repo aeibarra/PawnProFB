@@ -1206,108 +1206,113 @@ begin
       // no longer mutates any shared DM component.
       LAsyncConn := TFDConnection.Create(nil);
       try
-        DM.ConfigureFBConnectionFor(LAsyncConn);
-        LAsyncConn.Connected := True;
-
-        LClient := TNetHTTPClient.Create(nil);
         try
-          LClient.ConnectionTimeout := GoldPriceConnectTimeoutMs;
-          LClient.ResponseTimeout   := GoldPriceResponseTimeoutMs;
-          LClient.UserAgent         := GoldPriceUserAgent;
-          LClient.AcceptEncoding    := 'identity';   // no gzip: ContentAsString parses the body directly
+          DM.ConfigureFBConnectionFor(LAsyncConn);
+          LAsyncConn.Connected := True;
 
-          GoldPriceUrl := Trim(ReadIniFile(IniSecGoldPrice, IniKeyGoldPriceUrl));
-          if GoldPriceUrl = '' then
-            GoldPriceUrl := 'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d';
+          LClient := TNetHTTPClient.Create(nil);
+          try
+            LClient.ConnectionTimeout := GoldPriceConnectTimeoutMs;
+            LClient.ResponseTimeout   := GoldPriceResponseTimeoutMs;
+            LClient.UserAgent         := GoldPriceUserAgent;
+            LClient.AcceptEncoding    := 'identity';   // no gzip: ContentAsString parses the body directly
 
-          LResponse := LClient.Get(GoldPriceUrl);
+            GoldPriceUrl := Trim(ReadIniFile(IniSecGoldPrice, IniKeyGoldPriceUrl));
+            if GoldPriceUrl = '' then
+              GoldPriceUrl := 'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d';
 
-          // The HTTP call is the long pole. If close began while it ran, skip
-          // the DB write and get out; the finally blocks still free the client
-          // and connection. Exiting here keeps the shutdown join short.
-          if AppShuttingDown then
-            Exit;
+            LResponse := LClient.Get(GoldPriceUrl);
 
-          if LResponse.StatusCode = 200 then
-          begin
-            LJSON := TJSONObject.ParseJSONValue(LResponse.ContentAsString) as TJSONObject;
-            if LJSON = nil then
-              raise Exception.Create('Invalid gold price response.');
-            try
-              var ChartObj := LJSON.GetValue<TJSONObject>('chart');
-              if ChartObj = nil then
-                raise Exception.Create('Invalid Yahoo gold price response.');
+            // The HTTP call is the long pole. If close began while it ran, skip
+            // the DB write and get out; the finally blocks still free the client
+            // and connection. Exiting here keeps the shutdown join short.
+            if AppShuttingDown then
+              Exit;
 
-              var ResultsArray := ChartObj.GetValue<TJSONArray>('result');
-              if (ResultsArray = nil) or (ResultsArray.Count = 0) then
-                raise Exception.Create('Yahoo gold price response has no result.');
-
-              var ResultObj := ResultsArray.Items[0] as TJSONObject;
-              var MetaObj := ResultObj.GetValue<TJSONObject>('meta');
-              if MetaObj = nil then
-                raise Exception.Create('Yahoo gold price response has no metadata.');
-
-              PricePerOunce := MetaObj.GetValue<Double>('regularMarketPrice');
-              TitleStatusMessage := ' 24K Gold Price:';
-              GetGoldPriceUnit(GramsPerUnit, UnitLongName, UnitShortName);
-              StatusMessage := Format(' %m per Ounce. %m per %s. ',
-                [PricePerOunce, PricePerOunce / GramsPerTroyOunce * GramsPerUnit, UnitLongName]);
-              KaratMessage := BuildKaratPriceLine(PricePerOunce);
-
+            if LResponse.StatusCode = 200 then
+            begin
+              LJSON := TJSONObject.ParseJSONValue(LResponse.ContentAsString) as TJSONObject;
+              if LJSON = nil then
+                raise Exception.Create('Invalid gold price response.');
               try
-                LSaveQuery := TFDQuery.Create(nil);
+                var ChartObj := LJSON.GetValue<TJSONObject>('chart');
+                if ChartObj = nil then
+                  raise Exception.Create('Invalid Yahoo gold price response.');
+
+                var ResultsArray := ChartObj.GetValue<TJSONArray>('result');
+                if (ResultsArray = nil) or (ResultsArray.Count = 0) then
+                  raise Exception.Create('Yahoo gold price response has no result.');
+
+                var ResultObj := ResultsArray.Items[0] as TJSONObject;
+                var MetaObj := ResultObj.GetValue<TJSONObject>('meta');
+                if MetaObj = nil then
+                  raise Exception.Create('Yahoo gold price response has no metadata.');
+
+                PricePerOunce := MetaObj.GetValue<Double>('regularMarketPrice');
+                TitleStatusMessage := ' 24K Gold Price:';
+                GetGoldPriceUnit(GramsPerUnit, UnitLongName, UnitShortName);
+                StatusMessage := Format(' %m per Ounce. %m per %s. ',
+                  [PricePerOunce, PricePerOunce / GramsPerTroyOunce * GramsPerUnit, UnitLongName]);
+                KaratMessage := BuildKaratPriceLine(PricePerOunce);
+
                 try
-                  LSaveQuery.Connection := LAsyncConn;
-                  LSaveQuery.SQL.Text :=
-                    'SELECT FIRST 1 PRICE_PER_OUNCE ' +
-                    'FROM GOLD_PRICE_HISTORY ' +
-                    'ORDER BY PRICE_ID DESC';
-                  LSaveQuery.Open;
-
-                  var LastGldPrice: Currency := 0;
-                  if not LSaveQuery.Eof then
-                    LastGldPrice := LSaveQuery.FieldByName('PRICE_PER_OUNCE').AsCurrency;
-
-                  lblColorRed := LastGldPrice > PricePerOunce;
-
-                  if LastGldPrice <> PricePerOunce then
-                  begin
-                    LSaveQuery.Close;
+                  LSaveQuery := TFDQuery.Create(nil);
+                  try
+                    LSaveQuery.Connection := LAsyncConn;
                     LSaveQuery.SQL.Text :=
-                      'INSERT INTO GOLD_PRICE_HISTORY (PRICE_PER_OUNCE, CURRENCY, FETCHDATETIME, SOURCE) ' +
-                      'VALUES (:PRICE_PER_OUNCE, :CURRENCY, CURRENT_TIMESTAMP, :SOURCE)';
-                    LSaveQuery.Params.ParamByName('PRICE_PER_OUNCE').AsCurrency := PricePerOunce;
-                    LSaveQuery.Params.ParamByName('CURRENCY').AsString := 'USD';
-                    LSaveQuery.Params.ParamByName('SOURCE').AsString := 'Yahoo';
-                    LSaveQuery.ExecSQL;
+                      'SELECT FIRST 1 PRICE_PER_OUNCE ' +
+                      'FROM GOLD_PRICE_HISTORY ' +
+                      'ORDER BY PRICE_ID DESC';
+                    LSaveQuery.Open;
+
+                    var LastGldPrice: Currency := 0;
+                    if not LSaveQuery.Eof then
+                      LastGldPrice := LSaveQuery.FieldByName('PRICE_PER_OUNCE').AsCurrency;
+
+                    lblColorRed := LastGldPrice > PricePerOunce;
+
+                    if LastGldPrice <> PricePerOunce then
+                    begin
+                      LSaveQuery.Close;
+                      LSaveQuery.SQL.Text :=
+                        'INSERT INTO GOLD_PRICE_HISTORY (PRICE_PER_OUNCE, CURRENCY, FETCHDATETIME, SOURCE) ' +
+                        'VALUES (:PRICE_PER_OUNCE, :CURRENCY, CURRENT_TIMESTAMP, :SOURCE)';
+                      LSaveQuery.Params.ParamByName('PRICE_PER_OUNCE').AsCurrency := PricePerOunce;
+                      LSaveQuery.Params.ParamByName('CURRENCY').AsString := 'USD';
+                      LSaveQuery.Params.ParamByName('SOURCE').AsString := 'Yahoo';
+                      LSaveQuery.ExecSQL;
+                    end;
+                  finally
+                    LSaveQuery.Free;
                   end;
-                finally
-                  LSaveQuery.Free;
+                except
+                  on E: Exception do
+                    StatusMessage := StatusMessage + ' (DB Save Failed: ' + E.Message + ')';
                 end;
-              except
-                on E: Exception do
-                  StatusMessage := StatusMessage + ' (DB Save Failed: ' + E.Message + ')';
+
+              finally
+                LJSON.Free;
               end;
-
-            finally
-              LJSON.Free;
-            end;
-          end
-          else
-            StatusMessage := Format(' Error %d: %s ', [LResponse.StatusCode, LResponse.StatusText]);
-        finally
-          LClient.Free;
+            end
+            else
+              StatusMessage := Format(' Error %d: %s ', [LResponse.StatusCode, LResponse.StatusText]);
+          finally
+            LClient.Free;
+          end;
+        except
+          on E: Exception do
+            StatusMessage := 'Error: ' + E.Message;
         end;
-      except
-        on E: Exception do
-          StatusMessage := 'Error: ' + E.Message;
-      end;
-
-      try
-        if Assigned(LAsyncConn) and LAsyncConn.Connected then
-          LAsyncConn.Connected := False;
       finally
-        LAsyncConn.Free;
+        // Every way out, the early exit for a closing app included, must close
+        // and free the connection: a FireDAC connection still open when the
+        // app ends can stall its shutdown.
+        try
+          if LAsyncConn.Connected then
+            LAsyncConn.Connected := False;
+        finally
+          LAsyncConn.Free;
+        end;
       end;
 
       // Queue, never Synchronize. Synchronize blocks this worker until the main

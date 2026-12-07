@@ -1,8 +1,8 @@
-# Deploy
+# Deploy (retired)
 
-Output folder for the customer-shippable artifacts.
+Copy the contents of `C:\TempUSB\` to the installation USB. The notes below describe the former staging folder.
 
-## Expected contents
+## Historical contents
 
 | File | Source |
 | --- | --- |

@@ -382,6 +382,7 @@ object frmInventory: TfrmInventory
           Height = 40
           Caption = 'Print Labels'
           TabOrder = 2
+          Visible = False
           ImageIndex = 0
           Images = DM.vilMain24
           Margin = 10
@@ -394,10 +395,23 @@ object frmInventory: TfrmInventory
           Height = 40
           Caption = 'Print One Label'
           TabOrder = 3
+          Visible = False
           ImageIndex = 0
           Images = DM.vilMain24
           Margin = 10
           Spacing = -2
+        end
+        object btnItemPictures: TRzBitBtn
+          Left = 760
+          Top = 4
+          Width = 145
+          Height = 40
+          Caption = 'Item Pictures'
+          TabOrder = 4
+          OnClick = btnItemPicturesClick
+          ImageIndex = 18
+          Images = DM.vilMain24
+          Margin = 10
         end
       end
     end

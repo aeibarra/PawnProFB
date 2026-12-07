@@ -144,6 +144,7 @@ type
     IntChanged: boolean;
     FCopySourceCustNo: integer;
     FCopySourceTransactionNo: integer;
+    FSuggestedTicketNo: integer;  // the number a new pawn showed (see btnSaveClick)
     procedure OpenLookupItemQry;
     function GetLastTicketNo: integer;
     function CopyItemsMode: Boolean;
@@ -172,7 +173,7 @@ var
 
 implementation
 
-uses PawnDM, PawnGlobal, ItemsToCopyLargeGrid, GLbUtils, SearchClient, uPawnDialogs;
+uses PawnDM, PawnGlobal, ItemsToCopyLargeGrid, GLbUtils, SearchClient, uPawnDialogs, uPawnPeriods;
 
 {$R *.DFM}
 
@@ -297,13 +298,36 @@ begin
   if NewRow then
     begin
       DM.qryTransactions.Append;
-      DM.qryTransactionsTRAN_TICKET_NO.AsInteger := GetLastTicketNo + 1;
+      FSuggestedTicketNo := GetLastTicketNo + 1;
+      DM.qryTransactionsTRAN_TICKET_NO.AsInteger := FSuggestedTicketNo;
       edPawnAmount.SetFocus;
     end
   else
     begin
       DM.qryTransactions.Edit;
       edPrincBalance.SetFocus;
+    end;
+
+  // Interest box. A new pawn: the first month's interest, typed or worked out
+  // from the rate (the "..." menu next to Interest % reads it). An existing
+  // pawn: the interest needed to redeem today, from its payments -- the same
+  // figure as the Clients screen -- read-only, and the "..." menu off (it
+  // would read the old stored number, no longer shown).
+  if NewRow then
+    begin
+      DBEdit1.DataField := 'INTEREST_BALANCE';
+      DBEdit1.ReadOnly := False;
+      DBEdit1.TabStop := True;
+      DBEdit1.Color := clWindow;
+      RzMenuButton1.Enabled := True;
+    end
+  else
+    begin
+      DBEdit1.DataField := 'cInterestToRedeem';
+      DBEdit1.ReadOnly := True;
+      DBEdit1.TabStop := False;
+      DBEdit1.Color := clBtnFace;
+      RzMenuButton1.Enabled := False;
     end;
 
   // "Re-Calc Interest" only makes sense when editing a Pawn transaction on the
@@ -331,12 +355,15 @@ var
   DateMsg: string;
   NewInvItemNo: integer;
   IntRate, IntAmount: Extended;
-  AskIfUpdateTicketNo: boolean;
   StoneQry: TFDQuery;
   StartedFBTrans: Boolean;
+  PawnAmountChanged: boolean;
+  TicketMsg, TicketInfo: string;
+  TypedNo: integer;
+  AutoNo: boolean;
 begin
-  AskIfUpdateTicketNo := false;
   StartedFBTrans := False;
+  TicketInfo := '';
   btnSave.SetFocus;
 
   // A wrong date decides which day this reaches law enforcement, and
@@ -380,7 +407,26 @@ begin
          end;
        DM.qryTransactionsPRINC_BALANCE.AsFloat := DM.qryTransactionsTRAN_PAWN_AMOUNT.AsFloat;
 
-       if GetLastTicketNo > DM.qryTransactionsTRAN_TICKET_NO.AsInteger then
+       // Ticket number, taken now inside this save (TDM.AssignNewTicketNo):
+       // left as suggested -> the next free number; typed -> kept unless used.
+       AutoNo := (Trim(DM.qryTransactionsTRAN_TICKET_NO.AsString) = '') or
+                 (Trim(DM.qryTransactionsTRAN_TICKET_NO.AsString) = IntToStr(FSuggestedTicketNo));
+       if not DM.AssignNewTicketNo(PawnTicketNo, FSuggestedTicketNo, TicketMsg) then
+         begin
+           if StartedFBTrans and DM.ConnFB.InTransaction then
+             DM.ConnFB.Rollback;
+           PawnWarn(TicketMsg);
+           edTicketNo.SetFocus;
+           exit;
+         end;
+       TicketInfo := TicketMsg;
+       // If the save fails after this, saving again takes a number again.
+       if AutoNo then
+         FSuggestedTicketNo := DM.qryTransactionsTRAN_TICKET_NO.AsInteger;
+
+       // A typed number lower than the last one: the warning and question as before.
+       if not AutoNo and TryStrToInt(Trim(DM.qryTransactionsTRAN_TICKET_NO.AsString), TypedNo) and
+          (GetLastTicketNo > TypedNo) then
        begin
          if MessageDlg('Warning!!! The ticket number you entered is lower then the previous one. Continue?', mtWarning, [mbYes, mbNo], 0) <> mrYes then
            begin
@@ -390,17 +436,28 @@ begin
              exit;
            end;
 
-         AskIfUpdateTicketNo := true;
+         if MessageDlg('Update Ticket Number?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+           DM.UpdateLastTicketNo(PawnTicketNo, TypedNo);
        end;
 
-       if not AskIfUpdateTicketNo or (AskIfUpdateTicketNo and (MessageDlg('Update Ticket Number?', mtConfirmation, [mbYes, mbNo], 0) = mrYes)) then
-         begin
-           DM.UpdateLastTicketNo(PawnTicketNo, DM.qryTransactionsTRAN_TICKET_NO.AsInteger);
-         end;
-
+     end
+   else if not DM.TicketNoChangeAllowed(PawnTicketNo, TicketMsg) then
+     begin
+       if StartedFBTrans and DM.ConnFB.InTransaction then
+         DM.ConnFB.Rollback;
+       PawnWarn(TicketMsg);
+       edTicketNo.SetFocus;
+       exit;
      end;
 
+     // A pawn's loan amount changed after it was made: its balances are
+     // rebuilt from the new amount and the payments (see TDM.RebuildPawnBalances).
+     PawnAmountChanged := (not NewRow) and (DM.qryTransactionsTRAN_TYPE.AsString = TranPawn) and
+       (DM.qryTransactionsTRAN_PAWN_AMOUNT.OldValue <> DM.qryTransactionsTRAN_PAWN_AMOUNT.Value);
+
      DM.qryTransactions.Post;
+     if PawnAmountChanged then
+       DM.RebuildPawnBalances(DM.qryTransactionsTRANSACTION_NO.AsInteger);
 //    DM.qryTransactions.Refresh;
 
     if clnItemsToSelect.Active then
@@ -487,6 +544,10 @@ begin
     DM.qryTransactions.Refresh;
     Raise;
   end;
+
+  // e.g. "Saved as ticket 1236 (ticket 1235 was already used)."
+  if TicketInfo <> '' then
+    PawnInfo(TicketInfo, 'Pawn', Self);
   ModalResult := mrOK;
 end;
 
@@ -702,8 +763,10 @@ begin
   if (DM.qryTransactionsTRAN_TYPE.AsString = TranPawn) and (not DM.qryTransactionsTRAN_PAWN_AMOUNT.IsNull) then
     begin
       LastPayDate := DM.LastPaymentForTransaction(DM.qryTransactionsTRANSACTION_NO.AsInteger);
+      // Periods started since the last payment, by the store's setting.
       if LastPayDate > 0 then
-        MonthSinceLastPayment := MonthsBetween(Date, LastPayDate)
+        MonthSinceLastPayment := PawnPeriodsStarted(DM.qryTransactionsTRAN_DATE.AsDateTime, Date, PawnDatesCalcMethod) -
+                                 PawnPeriodsStarted(DM.qryTransactionsTRAN_DATE.AsDateTime, LastPayDate, PawnDatesCalcMethod)
       else
         MonthSinceLastPayment := 0;
 

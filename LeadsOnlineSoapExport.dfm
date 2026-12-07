@@ -4,7 +4,7 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
   BorderIcons = [biSystemMenu, biMaximize]
   Caption = 'LeadsOnline'
   ClientHeight = 830
-  ClientWidth = 1213
+  ClientWidth = 1321
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
@@ -20,12 +20,13 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
     AlignWithMargins = True
     Left = 3
     Top = 759
-    Width = 1207
+    Width = 1315
     Height = 68
     Align = alBottom
     TabOrder = 0
+    ExplicitWidth = 1207
     DesignSize = (
-      1207
+      1315
       68)
     object lblProgress: TLabel
       Left = 333
@@ -35,7 +36,7 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
       Caption = '0 of 0'
     end
     object btnExit: TBitBtn
-      Left = 1095
+      Left = 1203
       Top = 11
       Width = 100
       Height = 48
@@ -48,15 +49,17 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
       ModalResult = 2
       TabOrder = 1
       OnClick = btnExitClick
+      ExplicitLeft = 1095
     end
     object pbSubmit: TProgressBar
       Left = 327
       Top = 46
-      Width = 752
+      Width = 860
       Height = 12
       Anchors = [akLeft, akTop, akRight]
       TabOrder = 2
       Visible = False
+      ExplicitWidth = 752
     end
     object btnSubmit: TRzBitBtn
       Left = 21
@@ -78,12 +81,13 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
     AlignWithMargins = True
     Left = 3
     Top = 3
-    Width = 1207
+    Width = 1315
     Height = 750
     Align = alClient
     TabOrder = 1
+    ExplicitWidth = 1207
     DesignSize = (
-      1207
+      1315
       750)
     object lblSandbox: TLabel
       Left = 505
@@ -100,16 +104,16 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
       Visible = False
     end
     object lblCount: TLabel
-      Left = 1085
-      Top = 60
+      Left = 614
+      Top = 97
       Width = 4
       Height = 20
       Anchors = [akTop, akRight]
-      ExplicitLeft = 640
+      ExplicitLeft = 506
     end
     object bnViewSentTickets: TRzToolButton
-      Left = 1025
-      Top = 122
+      Left = 1133
+      Top = 128
       Width = 164
       Height = 40
       Flat = False
@@ -127,6 +131,7 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
       Font.Style = []
       ParentFont = False
       OnClick = bnViewSentTicketsClick
+      ExplicitLeft = 1025
     end
     object btnNotifyNoTransactions: TRzToolButton
       Left = 506
@@ -141,7 +146,7 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
     end
     object btnRefresh: TBitBtn
       Left = 506
-      Top = 122
+      Top = 128
       Width = 120
       Height = 40
       Caption = ' &Refresh'
@@ -152,9 +157,9 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
     object grdTickets: TDBGrid
       AlignWithMargins = True
       Left = 5
-      Top = 173
-      Width = 1197
-      Height = 508
+      Top = 175
+      Width = 1305
+      Height = 504
       Anchors = [akLeft, akTop, akRight, akBottom]
       DataSource = dsTickets
       Options = [dgTitles, dgIndicator, dgColumnResize, dgColLines, dgRowLines, dgTabs, dgRowSelect, dgAlwaysShowSelection, dgCancelOnExit]
@@ -239,14 +244,14 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
           Expanded = False
           FieldName = 'OUTCOME'
           Title.Caption = 'Result'
-          Width = 100
+          Width = 135
           Visible = True
         end
         item
           Expanded = False
           FieldName = 'DETAIL'
           Title.Caption = 'Detail'
-          Width = 339
+          Width = 420
           Visible = True
         end
         item
@@ -261,12 +266,12 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
       Left = 12
       Top = 11
       Width = 469
-      Height = 151
+      Height = 157
       Caption = 'Which transactions'
       TabOrder = 1
       object rbSendDateRange: TRzRadioButton
-        Left = 16
-        Top = 61
+        Left = 19
+        Top = 67
         Width = 376
         Height = 22
         AutoSizeWidth = 376
@@ -281,8 +286,8 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
         OnClick = ScopeChanged
       end
       object rbSendAllNotSentYet: TRzRadioButton
-        Left = 16
-        Top = 28
+        Left = 19
+        Top = 34
         Width = 322
         Height = 22
         AutoSizeWidth = 322
@@ -299,8 +304,8 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
         OnClick = ScopeChanged
       end
       object pnDateRange: TRzPanel
-        Left = 43
-        Top = 85
+        Left = 46
+        Top = 95
         Width = 267
         Height = 54
         BorderOuter = fsNone
@@ -360,10 +365,11 @@ object frmLeadsOnlineSoapExport: TfrmLeadsOnlineSoapExport
       AlignWithMargins = True
       Left = 5
       Top = 686
-      Width = 1197
+      Width = 1305
       Height = 59
       Align = alBottom
       TabOrder = 3
+      ExplicitWidth = 1197
       object btnCheckAll: TButton
         Left = 23
         Top = 14

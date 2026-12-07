@@ -330,7 +330,10 @@ begin
     Screen.Cursor := crDefault;
   end;
 
-  lblRptLatePayTitle.Caption := Format('Pawns with Payments %d Months Late', [LateMonths]);
+  if LateMonths = 1 then
+    lblRptLatePayTitle.Caption := 'Pawns with Payments 1 Month Late'
+  else
+    lblRptLatePayTitle.Caption := Format('Pawns with Payments %d Months Late', [LateMonths]);
   RepLatePawn.DeviceType := PrnPreview[Preview];
   RepLatePawn.Print;
 

@@ -120,7 +120,6 @@ object frmEnterPawnStoneInfo: TfrmEnterPawnStoneInfo
       Width = 138
       Height = 29
       DataField = 'STONE_SHAPE'
-      DataSource = frmEnterItems.dsStones
       KeyField = 'J_SHAPE'
       ListField = 'J_SHAPE_DESC'
       ListSource = dsStoneShapes
@@ -132,7 +131,6 @@ object frmEnterPawnStoneInfo: TfrmEnterPawnStoneInfo
       Width = 173
       Height = 29
       DataField = 'STONE_COLOR'
-      DataSource = frmEnterItems.dsStones
       KeyField = 'J_STONE_COLOR'
       ListField = 'J_STONE_DESC'
       ListSource = dsStoneColors
@@ -144,7 +142,6 @@ object frmEnterPawnStoneInfo: TfrmEnterPawnStoneInfo
       Width = 138
       Height = 29
       DataField = 'STONE_NUMBER'
-      DataSource = frmEnterItems.dsStones
       TabOrder = 0
     end
     object DBEdit2: TDBEdit
@@ -153,7 +150,6 @@ object frmEnterPawnStoneInfo: TfrmEnterPawnStoneInfo
       Width = 173
       Height = 29
       DataField = 'CT'
-      DataSource = frmEnterItems.dsStones
       TabOrder = 1
     end
     object DBEdit3: TDBEdit
@@ -162,7 +158,6 @@ object frmEnterPawnStoneInfo: TfrmEnterPawnStoneInfo
       Width = 191
       Height = 29
       DataField = 'WT'
-      DataSource = frmEnterItems.dsStones
       TabOrder = 5
       OnChange = DBEdit3Change
     end
@@ -172,7 +167,6 @@ object frmEnterPawnStoneInfo: TfrmEnterPawnStoneInfo
       Width = 167
       Height = 29
       DataField = 'STONE_TYPE'
-      DataSource = frmEnterItems.dsStones
       Sorted = True
       TabOrder = 4
     end
@@ -182,7 +176,6 @@ object frmEnterPawnStoneInfo: TfrmEnterPawnStoneInfo
       Width = 127
       Height = 29
       DataField = 'STONE_WEIGHT_UNIT'
-      DataSource = frmEnterItems.dsStones
       KeyField = 'WeigthUnitValue'
       ListField = 'WeightUnit'
       ListSource = dsWeigthUnits

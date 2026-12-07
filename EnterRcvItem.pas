@@ -212,6 +212,7 @@ end;
 procedure TfrmEnterRcvItem.btnSaveClick(Sender: TObject);
 var
   ItemNo: integer;
+  StoneError: string;
 begin
   if Item.FieldByName('INV_CAT_NO').IsNull then
     begin
@@ -227,7 +228,10 @@ begin
     end;
 
   try
-    Item.Post;   // a new item gets its number (and barcode) here
+    // Not in edit mode when Save is pressed again after the stones failed: the
+    // item itself was already saved then (beta review item 24).
+    if Item.State in dsEditModes then
+      Item.Post;   // a new item gets its number (and barcode) here
     ItemNo := Item.FieldByName('INV_ITEM_NO').AsInteger;
 
     if qryStones.UpdatesPending then
@@ -248,9 +252,16 @@ begin
         finally
           qryStones.EnableControls;
         end;
-        if qryStones.ApplyUpdates(0) > 0 then
-          raise Exception.Create('The stones could not be saved.');
-        qryStones.CommitUpdates;
+        // All or none, with the reason (beta review item 24): this used to say
+        // only "The stones could not be saved.", in no transaction of its own.
+        if not DM.SaveStoneChanges(qryStones, StoneError) then
+          begin
+            PawnError('The stones could not be saved:' + sLineBreak + sLineBreak +
+              StoneError + sLineBreak + sLineBreak +
+              'The item itself was saved. Press Save to try the stones again, or ' +
+              'Cancel to leave them as they were.', Caption, Self);
+            exit;
+          end;
       end;
   except
     on E: Exception do

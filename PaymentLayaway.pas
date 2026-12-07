@@ -35,7 +35,7 @@ implementation
 
 {$R *.dfm}
 
-uses PawnDM;
+uses PawnDM, PawnGlobal;
 
 procedure TfrmPaymentLayaway.btnCancelClick(Sender: TObject);
 begin
@@ -96,7 +96,8 @@ begin
   end;
 
   TotalPaid := DM.GetTotalPaid - OriginalPayAmount + DM.qryPaymentsPAY_AMOUNT.AsCurrency;
-  PricBalance := DM.qryTransactionscTotalSalesAmount.AsCurrency - TotalPaid;
+  // In cents: paying the balance shown must close the layaway.
+  PricBalance := RoundCents(DM.qryTransactionscTotalSalesAmount.AsCurrency - TotalPaid);
 
   if PricBalance = 0  then
     CloseLayaway := AskCloseLayawayWhenPaid;

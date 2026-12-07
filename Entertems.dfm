@@ -726,49 +726,17 @@ object frmEnterItems: TfrmEnterItems
         ', '
       '  CT = :NEW_CT, WT = :NEW_WT, STONE_TYPE = :NEW_STONE_TYPE, '
       '  STONE_WEIGHT_UNIT = :NEW_STONE_WEIGHT_UNIT'
-      
-        'WHERE INV_ITEM_NO = :OLD_INV_ITEM_NO AND STONE_NUMBER = :OLD_STO' +
-        'NE_NUMBER AND '
-      
-        '  STONE_SHAPE = :OLD_STONE_SHAPE AND STONE_COLOR = :OLD_STONE_CO' +
-        'LOR AND '
-      
-        '  CT = :OLD_CT AND WT = :OLD_WT AND STONE_TYPE = :OLD_STONE_TYPE' +
-        ' AND '
-      '  STONE_WEIGHT_UNIT = :OLD_STONE_WEIGHT_UNIT'
-      'RETURNING STONE_NO')
+      'WHERE STONE_NO = :OLD_STONE_NO')
     DeleteSQL.Strings = (
       'DELETE FROM STONES'
-      
-        'WHERE INV_ITEM_NO = :OLD_INV_ITEM_NO AND STONE_NUMBER = :OLD_STO' +
-        'NE_NUMBER AND '
-      
-        '  STONE_SHAPE = :OLD_STONE_SHAPE AND STONE_COLOR = :OLD_STONE_CO' +
-        'LOR AND '
-      
-        '  CT = :OLD_CT AND WT = :OLD_WT AND STONE_TYPE = :OLD_STONE_TYPE' +
-        ' AND '
-      '  STONE_WEIGHT_UNIT = :OLD_STONE_WEIGHT_UNIT')
-    UnlockSQL.Strings = (
-      'SELECT *'
-      'FROM STONES'
-      'WHERE INV_ITEM_NO = :INV_ITEM_NO')
+      'WHERE STONE_NO = :OLD_STONE_NO')
     FetchRowSQL.Strings = (
       
         'SELECT STONE_NO, INV_ITEM_NO, STONE_NUMBER, STONE_SHAPE, STONE_C' +
         'OLOR, '
       '  CT, WT, STONE_TYPE, STONE_WEIGHT_UNIT'
       'FROM STONES'
-      
-        'WHERE INV_ITEM_NO = :OLD_INV_ITEM_NO AND STONE_NUMBER = :OLD_STO' +
-        'NE_NUMBER AND '
-      
-        '  STONE_SHAPE = :OLD_STONE_SHAPE AND STONE_COLOR = :OLD_STONE_CO' +
-        'LOR AND '
-      
-        '  CT = :OLD_CT AND WT = :OLD_WT AND STONE_TYPE = :OLD_STONE_TYPE' +
-        ' AND '
-      '  STONE_WEIGHT_UNIT = :OLD_STONE_WEIGHT_UNIT')
+      'WHERE STONE_NO = :OLD_STONE_NO')
     Left = 720
     Top = 328
   end

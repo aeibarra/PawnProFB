@@ -109,6 +109,14 @@ var
   ReportedWeight: Double;
   HasReportedWeight: Boolean;
 begin
+  // Not linked to the caller's stones yet (beta review item 23). The data
+  // controls are linked in FormShow only: when the DFM linked them to
+  // frmEnterItems.dsStones, the weight box was filled while the form was still
+  // loading, this ran with StonesSource = nil, and Edit on a stone with a
+  // weight was an access violation.
+  if StonesSource = nil then
+    Exit;
+
   HasReportedWeight := TryStrToFloat(Trim(DBEdit3.Text), ReportedWeight) and
     (ReportedWeight > 0);
 

@@ -3,7 +3,7 @@ object frmReport02: TfrmReport02
   Top = 0
   BorderStyle = bsDialog
   Caption = 'Pawn list'
-  ClientHeight = 474
+  ClientHeight = 512
   ClientWidth = 730
   Color = clBtnFace
   Font.Charset = ANSI_CHARSET
@@ -22,30 +22,49 @@ object frmReport02: TfrmReport02
     Left = 4
     Top = 4
     Width = 408
-    Height = 353
+    Height = 405
     TabOrder = 0
     object GroupBox3: TGroupBox
-      Left = 59
-      Top = 242
-      Width = 290
-      Height = 93
+      Left = 36
+      Top = 266
+      Width = 332
+      Height = 124
+      Caption = 'Report to Print'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -19
+      Font.Name = 'Segoe UI'
+      Font.Style = [fsBold]
+      ParentFont = False
       TabOrder = 5
       object rbPawnList: TRadioButton
-        Left = 19
-        Top = 13
-        Width = 240
+        Left = 21
+        Top = 37
+        Width = 280
         Height = 26
         Caption = 'List of Pawns and Purchases'
         Checked = True
+        Font.Charset = ANSI_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -16
+        Font.Name = 'Segoe UI'
+        Font.Style = []
+        ParentFont = False
         TabOrder = 0
         TabStop = True
       end
       object rbPawnWithPayments: TRadioButton
-        Left = 19
-        Top = 51
+        Left = 21
+        Top = 76
         Width = 161
         Height = 26
         Caption = 'List of Payments'
+        Font.Charset = ANSI_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -16
+        Font.Name = 'Segoe UI'
+        Font.Style = []
+        ParentFont = False
         TabOrder = 1
       end
     end
@@ -148,7 +167,7 @@ object frmReport02: TfrmReport02
   object GroupBox1: TGroupBox
     AlignWithMargins = True
     Left = 4
-    Top = 364
+    Top = 415
     Width = 408
     Height = 84
     TabOrder = 1
@@ -2103,13 +2122,13 @@ object frmReport02: TfrmReport02
       
         '           trim(coalesce(jm.J_METAL_DESC, '#39#39') || '#39' '#39' || coalesce' +
         '(jt.J_TYPE_DESC, '#39#39'))) as "Description",'
-            '  case when t.TRAN_TYPE = '#39'U'#39' then '#39'Purchase'#39
+      '  case when t.TRAN_TYPE = '#39'U'#39' then '#39'Purchase'#39
       '       when t.TRAN_TYPE = '#39'P'#39' then '#39'Pawn'#39
       '       when rl.STOCK_RECEIPT_NO is not null then '#39'Supplier'#39
       '       else '#39#39' end as "Source",'
-
-        '  coalesce(t.TRAN_TICKET_NO, '#39'Rcpt '#39' || rl.STOCK_RECEIPT_NO) as "Tic' +
-        'ketNo",'
+      
+        '  coalesce(t.TRAN_TICKET_NO, '#39'Rcpt '#39' || rl.STOCK_RECEIPT_NO) as ' +
+        '"TicketNo",'
       
         '  coalesce(ii.FORSALE_DATE, ii.PURCHASE_DATE, ii.DEFAULTED_DATE,' +
         ' cast(ii.CREATED as date)) as "ForSaleSince",'
@@ -2119,9 +2138,9 @@ object frmReport02: TfrmReport02
       'from INVENTORY_ITEMS ii'
       'left join INV_CATEGORIES c on c.INV_CAT_NO = ii.INV_CAT_NO'
       'left join TRANSACTIONS t on t.TRANSACTION_NO = ii.TRANSACTION_NO'
-
-        'left join STOCK_RECEIPT_LINES rl on rl.INV_ITEM_NO = ii.INV_ITEM_N' +
-        'O'
+      
+        'left join STOCK_RECEIPT_LINES rl on rl.INV_ITEM_NO = ii.INV_ITEM' +
+        '_NO'
       'left join J_TYPES jt on jt.J_TYPE = ii.J_TYPE'
       'left join J_METALS jm on jm.J_METAL = ii.J_METAL'
       'where ii.INV_ITEM_STATUS = '#39'S'#39

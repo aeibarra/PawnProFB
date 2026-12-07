@@ -712,19 +712,7 @@ object frmClients: TfrmClients
             end
             item
               Expanded = False
-              FieldName = 'cPawnNextMinPayment'
-              Title.Caption = 'Next Int. to pay'
-              Title.Font.Charset = ANSI_CHARSET
-              Title.Font.Color = clWindowText
-              Title.Font.Height = -13
-              Title.Font.Name = 'Segoe UI'
-              Title.Font.Style = []
-              Width = 113
-              Visible = True
-            end
-            item
-              Expanded = False
-              FieldName = 'INTEREST_BALANCE'
+              FieldName = 'cInterestToRedeem'
               Title.Caption = 'I. Balance'
               Title.Font.Charset = ANSI_CHARSET
               Title.Font.Color = clWindowText
@@ -1262,6 +1250,7 @@ object frmClients: TfrmClients
             item
               Alignment = taCenter
               Expanded = False
+              FieldName = 'cPeriodNo'
               Title.Alignment = taCenter
               Title.Caption = 'Period'
               Title.Font.Charset = ANSI_CHARSET
@@ -2502,23 +2491,13 @@ object frmClients: TfrmClients
       Searchable = False
       Sortable = False
     end
-    object DBPTransactionppField7: TppField
-      FieldAlias = 'cPawnNextMinPayment'
-      FieldName = 'cPawnNextMinPayment'
-      FieldLength = 0
-      DataType = dtNotKnown
-      DisplayWidth = 0
-      Position = 6
-      Searchable = False
-      Sortable = False
-    end
     object DBPTransactionppField8: TppField
       FieldAlias = 'cTranTotalInterestAtMaturity'
       FieldName = 'cTranTotalInterestAtMaturity'
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 7
+      Position = 6
       Searchable = False
       Sortable = False
     end
@@ -2528,7 +2507,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 8
+      Position = 7
       Searchable = False
       Sortable = False
     end
@@ -2538,7 +2517,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 9
+      Position = 8
       Searchable = False
       Sortable = False
     end
@@ -2548,7 +2527,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 10
+      Position = 9
       Searchable = False
       Sortable = False
     end
@@ -2558,7 +2537,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 11
+      Position = 10
       Searchable = False
       Sortable = False
     end
@@ -2568,7 +2547,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 12
+      Position = 11
       Searchable = False
       Sortable = False
     end
@@ -2578,7 +2557,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 13
+      Position = 12
       Searchable = False
       Sortable = False
     end
@@ -2588,7 +2567,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 14
+      Position = 13
       Searchable = False
       Sortable = False
     end
@@ -2598,7 +2577,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 15
+      Position = 14
       Searchable = False
       Sortable = False
     end
@@ -2608,7 +2587,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 16
+      Position = 15
       Searchable = False
       Sortable = False
     end
@@ -2618,7 +2597,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 17
+      Position = 16
       Searchable = False
       Sortable = False
     end
@@ -2628,7 +2607,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 18
+      Position = 17
       Searchable = False
       Sortable = False
     end
@@ -2638,7 +2617,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 19
+      Position = 18
       Searchable = False
       Sortable = False
     end
@@ -2648,7 +2627,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 20
+      Position = 19
       Searchable = False
       Sortable = False
     end
@@ -2658,7 +2637,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 21
+      Position = 20
       Searchable = False
       Sortable = False
     end
@@ -2668,7 +2647,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 22
+      Position = 21
       Searchable = False
       Sortable = False
     end
@@ -2678,7 +2657,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 23
+      Position = 22
       Searchable = False
       Sortable = False
     end
@@ -2688,7 +2667,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 24
+      Position = 23
       Searchable = False
       Sortable = False
     end
@@ -2698,7 +2677,7 @@ object frmClients: TfrmClients
       FieldLength = 0
       DataType = dtNotKnown
       DisplayWidth = 0
-      Position = 25
+      Position = 24
       Searchable = False
       Sortable = False
     end
@@ -14860,9 +14839,7 @@ object frmClients: TfrmClients
     end
   end
   object qryInvItems: TFDQuery
-    AfterOpen = qryInvItemsAfterScroll
     AfterPost = qryInvItemsAfterPost
-    AfterScroll = qryInvItemsAfterScroll
     OnCalcFields = qryInvItemsCalcFields
     OnNewRecord = qryInvItemsNewRecord
     MasterSource = DM.DSTransactions

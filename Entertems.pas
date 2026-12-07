@@ -198,6 +198,7 @@ end;
 procedure TfrmEnterItems.btnSaveClick(Sender: TObject);
 var
   StoneNeedPosting: boolean;
+  StoneError: string;
 begin
   if Items.FieldByName('INV_CAT_NO').IsNull then
     begin
@@ -208,7 +209,10 @@ begin
   if not ValidateLayawayItemsTotal then
     exit;
 
-  Items.Post;
+  // Not in edit mode when Save is pressed again after the stones failed: the
+  // item itself was already saved then.
+  if Items.State in dsEditModes then
+    Items.Post;
   DM.AddInventoryBrand(Items.FieldByName('INV_ITEM_BRAND').AsString);
 
   StoneNeedPosting := (NewRow and (qryStones.RecordCount > 0)) or (not NewRow and qryStones.UpdatesPending);
@@ -234,8 +238,16 @@ begin
         qryStones.EnableControls;
       end;
 
-      qryStones.ApplyUpdates(0);
-      qryStones.CommitUpdates;
+      // The update SQL (updStones) finds a stone by STONE_NO; the result is
+      // checked (beta review item 10, TDM.SaveStoneChanges).
+      if not DM.SaveStoneChanges(qryStones, StoneError) then
+        begin
+          PawnError('The stones could not be saved:' + sLineBreak + sLineBreak +
+            StoneError + sLineBreak + sLineBreak +
+            'The item itself was saved. Press Save to try the stones again, or ' +
+            'Cancel to leave them as they were.', Caption, Self);
+          exit;
+        end;
     end;
 
 

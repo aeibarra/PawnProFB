@@ -87,7 +87,9 @@ const
      pdEndOfDay, pdEnvelopeLabel, pdPriceTag);
 
   // The price tag printer can be set up already; printing the tags (the
-  // Items screen's Print Labels buttons) is not built yet.
+  // Items screen's Print Labels / Print One Label buttons, hidden in
+  // Inventory.dfm until then: set Visible back to True when built) is not
+  // built yet.
   PriceTagDesigned = False;
 
 var
