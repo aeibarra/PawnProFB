@@ -13,6 +13,9 @@
   its box to its text again.
   Early print test (step 3's start): Test Print prints the label to this
   PC's item tag printer, with a thin frame on its edge to measure it.
+  Step 2d: the bar above the label sets the selected element's font, size,
+  bold and alignment; "Fixed text" at the top of the field list adds text
+  the store types, in the Selected box.
 
   The screen holds no label logic of its own:
     - uLabelEditor owns the design being edited and makes every change;
@@ -24,7 +27,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Types,
-  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls,
+  Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Buttons,
   uLabelDesign, uLabelFields, uLabelDesignStore, uLabelRender, uLabelUnits,
   uLabelEditor;
 
@@ -61,6 +64,8 @@ type
     cbUnits: TComboBox;
     gbElement: TGroupBox;
     lblSelected: TLabel;
+    lblElemText: TLabel;
+    edElemText: TEdit;
     lblElemLeft: TLabel;
     edElemLeft: TEdit;
     lblElemLeftUnit: TLabel;
@@ -81,6 +86,17 @@ type
     pnBottom: TPanel;
     lblStatus: TLabel;
     btnClose: TButton;
+    pnCenter: TPanel;
+    pnFormat: TPanel;
+    lblFont: TLabel;
+    cbFont: TComboBox;
+    lblSize: TLabel;
+    cbSize: TComboBox;
+    btnBold: TSpeedButton;
+    lblAlign: TLabel;
+    btnAlignLeft: TSpeedButton;
+    btnAlignCenter: TSpeedButton;
+    btnAlignRight: TSpeedButton;
     sbCanvas: TScrollBox;
     pbLabel: TPaintBox;
     procedure FormCreate(Sender: TObject);
@@ -96,7 +112,15 @@ type
     procedure edNameExit(Sender: TObject);
     procedure edSizeExit(Sender: TObject);
     procedure edElementExit(Sender: TObject);
+    procedure edTextExit(Sender: TObject);
     procedure PropertyKeyPress(Sender: TObject; var Key: Char);
+    procedure FormatSelect(Sender: TObject);
+    procedure FormatEnter(Sender: TObject);
+    procedure FormatExit(Sender: TObject);
+    procedure FormatKeyPress(Sender: TObject; var Key: Char);
+    procedure cbFontKeyPress(Sender: TObject; var Key: Char);
+    procedure btnBoldClick(Sender: TObject);
+    procedure AlignClick(Sender: TObject);
     procedure cbUnitsChange(Sender: TObject);
     procedure lbFieldsDblClick(Sender: TObject);
     procedure btnRemoveClick(Sender: TObject);
@@ -116,7 +140,8 @@ type
     FStore: TLabelDesignStore;
     FEditor: TLabelDesignEditor;
     FDesigns: TArray<TLabelDesignInfo>;
-    FFields: TArray<TLabelFieldInfo>;   // the field list, in lbFields' order
+    FFields: TArray<TLabelFieldInfo>;   // lbFields shows "Fixed text", then these in order
+    FFontNames: TArray<string>;         // the fonts on this PC (cbFont's list)
     FValues: TLabelValues;     // the item shown, or the sample values
     FItemText: string;         // what the status line says about FValues
     FItemCode: string;         // the item shown; '' = the sample values
@@ -144,11 +169,14 @@ type
     function ApplyName: Boolean;
     function ApplySize: Boolean;
     function ApplyElementBounds: Boolean;
+    function ApplyText: Boolean;
+    function ApplyFont: Boolean;
     function ApplyPendingEdits: Boolean;
+    function FindFontName(const AText: string; out AName: string): Boolean;
     procedure ShowProperties;
     procedure ShowSelection;
     // elements
-    procedure AddFieldAt(AFieldIndex: Integer; const AXMM, AYMM: Double);
+    procedure AddListItemAt(AListIndex: Integer; const AXMM, AYMM: Double);
     procedure NudgeSelected(AKey: Word);
     procedure FitSelected;
     procedure StartDrag(ADrag: TCanvasDrag; X, Y: Integer);
@@ -174,7 +202,7 @@ implementation
 {$R *.dfm}
 
 uses
-  PawnDM, uPawnDialogs, uPrinting, uLabelItemData, uLabelRuler, uLabelPage, uLabelPrint;
+  System.Math, System.StrUtils, PawnDM, uPawnDialogs, uPrinting, uLabelItemData, uLabelRuler, uLabelPage, uLabelPrint;
 
 const
   IniSection = 'LabelDesigner';                 // per-user settings
@@ -197,13 +225,19 @@ const
   DefaultZoomIndex = 2;                         // 400 %: tags are tiny
   SampleItemText = 'Sample values. Type an item number to see a real item.';
 
-// What the Selected box calls an element.
+  // The field list's first entry adds fixed text, starting as NewTextDefault.
+  FixedTextIndex = 0;
+  FixedTextCaption = 'Fixed text';
+  NewTextDefault = 'Text';
+
+// What the Selected box calls an element (a fixed text's own text is in the
+// Text box under it).
 function ElementCaption(AElement: TLabelElement): string;
 begin
   if AElement.Kind = lekField then
     Result := LabelFieldCaption(AElement.FieldId)
   else
-    Result := Format('Text "%s"', [AElement.Text]);
+    Result := FixedTextCaption;
 end;
 
 { ---- setup ---- }
@@ -219,8 +253,11 @@ begin
   FItemText := SampleItemText;
 
   FFields := LabelFields;
+  lbFields.Items.Add(FixedTextCaption);
   for Info in FFields do
     lbFields.Items.Add(Info.Caption);
+  FFontNames := LabelFontNames;
+  cbFont.Items.AddStrings(FFontNames);
 
   FUnit := LabelUnitFromText(DM.RegIniFile.ReadString(IniSection, IniKeyUnits, LabelUnitAbbr[luInch]));
   cbUnits.ItemIndex := Ord(FUnit);
@@ -612,9 +649,96 @@ begin
   end;
 end;
 
+// A fixed text's text. Its box grows if the new text needs more room.
+function TfrmLabelDesigner.ApplyText: Boolean;
+var
+  Elem: TLabelElement;
+  TextW, TextH: Double;
+begin
+  Result := True;
+  Elem := FEditor.Selected;
+  if (Elem = nil) or (Elem.Kind <> lekText) or (edElemText.Text = Elem.Text) then
+    exit;
+  MeasureLabelText(Elem.FontName, Elem.FontSize, Elem.Bold, Trim(edElemText.Text), TextW, TextH);
+  try
+    FEditor.SetSelectedText(edElemText.Text, TextW, TextH);
+  except
+    on E: ELabelDesignError do
+      begin
+        PawnWarn(E.Message, DialogTitle, Self);
+        ShowSelection;
+        Result := False;
+      end;
+  end;
+end;
+
+{ The bar above the label: font, size and bold together. The box grows if
+  the text needs more room in the new font. A design made on another PC may
+  use a font this PC hasn't got: it is kept until another is picked. }
+function TfrmLabelDesigner.ApplyFont: Boolean;
+var
+  Elem: TLabelElement;
+  FontName: string;
+  Size, TextW, TextH: Double;
+begin
+  Result := True;
+  Elem := FEditor.Selected;
+  if Elem = nil then
+    exit;
+
+  if not FindFontName(cbFont.Text, FontName) then
+    if SameText(Trim(cbFont.Text), Elem.FontName) then
+      FontName := Elem.FontName
+    else
+      begin
+        PawnWarn(Format('There is no font "%s" on this PC. Pick one from the list.',
+                        [Trim(cbFont.Text)]), DialogTitle, Self);
+        ShowSelection;
+        exit(False);
+      end;
+
+  if cbSize.Text = FormatFontSize(Elem.FontSize) then
+    Size := Elem.FontSize
+  else if not TryParseFontSize(cbSize.Text, Size) then
+    begin
+      PawnWarn('Type the font size as a number of points, for example 8 or 7.5.', DialogTitle, Self);
+      ShowSelection;
+      exit(False);
+    end;
+
+  // Measured within the allowed sizes: the editor refuses the rest with the
+  // reason, and a size like 1e30 can't be measured at all.
+  MeasureLabelText(FontName, EnsureRange(Size, LabelMinFontSize, LabelMaxFontSize), btnBold.Down,
+                   ElementSampleText(Elem), TextW, TextH);
+  try
+    FEditor.SetSelectedFont(FontName, Size, btnBold.Down, TextW, TextH);
+  except
+    on E: ELabelDesignError do
+      begin
+        PawnWarn(E.Message, DialogTitle, Self);
+        ShowSelection;
+        Result := False;
+      end;
+  end;
+end;
+
 function TfrmLabelDesigner.ApplyPendingEdits: Boolean;
 begin
-  Result := ApplyName and ApplySize and ApplyElementBounds;
+  Result := ApplyName and ApplySize and ApplyElementBounds and ApplyText and ApplyFont;
+end;
+
+// A font on this PC, by its name typed in any case.
+function TfrmLabelDesigner.FindFontName(const AText: string; out AName: string): Boolean;
+var
+  S: string;
+begin
+  for S in FFontNames do
+    if SameText(S, Trim(AText)) then
+      begin
+        AName := S;
+        exit(True);
+      end;
+  Result := False;
 end;
 
 procedure TfrmLabelDesigner.edNameExit(Sender: TObject);
@@ -635,6 +759,12 @@ begin
     ApplyElementBounds;
 end;
 
+procedure TfrmLabelDesigner.edTextExit(Sender: TObject);
+begin
+  if FEditor <> nil then
+    ApplyText;
+end;
+
 // Enter in a typed box applies the value.
 procedure TfrmLabelDesigner.PropertyKeyPress(Sender: TObject; var Key: Char);
 begin
@@ -645,9 +775,121 @@ begin
     ApplyName
   else if (Sender = edWidth) or (Sender = edHeight) then
     ApplySize
+  else if Sender = edElemText then
+    ApplyText
   else
     ApplyElementBounds;
   (Sender as TEdit).SelectAll;
+end;
+
+// A font or size picked from a list applies at once.
+procedure TfrmLabelDesigner.FormatSelect(Sender: TObject);
+begin
+  ApplyFont;
+end;
+
+procedure TfrmLabelDesigner.FormatExit(Sender: TObject);
+begin
+  if FEditor <> nil then
+    ApplyFont;
+end;
+
+// Entering the Font or Size box selects its value, so what is typed
+// replaces it.
+procedure TfrmLabelDesigner.FormatEnter(Sender: TObject);
+begin
+  // Posted: when a click brought the focus, the click places the caret
+  // after this runs.
+  PostMessage((Sender as TComboBox).Handle, CB_SETEDITSEL, 0, MakeLParam(0, $FFFF));
+end;
+
+procedure TfrmLabelDesigner.FormatKeyPress(Sender: TObject; var Key: Char);
+begin
+  if Key <> #13 then
+    exit;
+  Key := #0;
+  ApplyFont;
+  (Sender as TComboBox).SelectAll;
+end;
+
+{ Typing in the Font box completes the name: what was typed, counted from
+  the start of the name, followed by the rest of the first font that begins
+  with it, selected, so the next key goes on narrowing it down. Nothing is
+  applied until Enter, leaving the box, or a pick from the list.
+  The VCL's own AutoComplete is off: it added the key to the end of the
+  whole text whatever the caret ("Tahoma" + "a"), and applied each
+  completion as a pick (OnSelect). }
+procedure TfrmLabelDesigner.cbFontKeyPress(Sender: TObject; var Key: Char);
+var
+  Typed: string;
+  i, Found: Integer;
+begin
+  if Key = #13 then
+    begin
+      FormatKeyPress(Sender, Key);
+      exit;
+    end;
+  if Key < ' ' then
+    exit;   // Backspace, Ctrl+V, ...: ordinary editing
+
+  // Before the caret, or before the selection (the completed part).
+  Typed := Copy(cbFont.Text, 1, cbFont.SelStart) + Key;
+  Key := #0;
+  Found := -1;
+  for i := 0 to cbFont.Items.Count - 1 do
+    if StartsText(Typed, cbFont.Items[i]) then
+      begin
+        Found := i;
+        break;
+      end;
+
+  if Found >= 0 then
+    begin
+      // Highlighted in the list if it is open, and the name shown in its own
+      // case. Set in code: no OnSelect. (ItemIndex alone does nothing when
+      // the index is unchanged but the text was edited.)
+      cbFont.ItemIndex := Found;
+      cbFont.Text := cbFont.Items[Found];
+      cbFont.SelStart := Length(Typed);
+      cbFont.SelLength := Length(cbFont.Text) - Length(Typed);
+    end
+  else
+    begin
+      cbFont.ItemIndex := -1;
+      cbFont.Text := Typed;        // no such font: Enter will say so
+      cbFont.SelStart := Length(Typed);
+    end;
+end;
+
+{ The bar's buttons take no focus, so a value typed in a box (its OnExit)
+  hasn't been applied yet: it is applied first. Applying it redraws the bar
+  from the element, so the button's new state is noted before. }
+procedure TfrmLabelDesigner.btnBoldClick(Sender: TObject);
+var
+  Bold: Boolean;
+begin
+  Bold := btnBold.Down;
+  if ApplyPendingEdits then
+    begin
+      btnBold.Down := Bold;
+      ApplyFont;
+    end;
+  ShowSelection;
+end;
+
+procedure TfrmLabelDesigner.AlignClick(Sender: TObject);
+var
+  Align: TLabelTextAlign;
+begin
+  if Sender = btnAlignCenter then
+    Align := ltaCenter
+  else if Sender = btnAlignRight then
+    Align := ltaRight
+  else
+    Align := ltaLeft;
+  if ApplyPendingEdits then
+    FEditor.SetSelectedAlign(Align);
+  ShowSelection;
 end;
 
 procedure TfrmLabelDesigner.cbUnitsChange(Sender: TObject);
@@ -687,52 +929,87 @@ begin
     UnitLabel.Caption := LabelUnitAbbr[FUnit];
 end;
 
+// The Selected box and the bar above the label show the selected element.
 procedure TfrmLabelDesigner.ShowSelection;
 var
   Elem: TLabelElement;
   Edit: TEdit;
+  Control: TControl;
+  Has: Boolean;
 begin
   Elem := FEditor.Selected;
-  for Edit in [edElemLeft, edElemTop, edElemWidth, edElemHeight] do
-    Edit.Enabled := Elem <> nil;
-  btnRemove.Enabled := Elem <> nil;
-  if Elem = nil then
+  Has := Elem <> nil;
+  for Control in TArray<TControl>.Create(edElemLeft, edElemTop, edElemWidth, edElemHeight, btnRemove,
+                                         cbFont, cbSize, btnBold, btnAlignLeft, btnAlignCenter,
+                                         btnAlignRight) do
+    Control.Enabled := Has;
+  edElemText.Enabled := Has and (Elem.Kind = lekText);
+  if not Has then
     begin
       lblSelected.Caption := 'Nothing selected';
-      for Edit in [edElemLeft, edElemTop, edElemWidth, edElemHeight] do
+      for Edit in [edElemText, edElemLeft, edElemTop, edElemWidth, edElemHeight] do
         Edit.Text := '';
-    end
-  else
-    begin
-      lblSelected.Caption := ElementCaption(Elem);
-      edElemLeft.Text := FormatLength(Elem.LeftMM, FUnit);
-      edElemTop.Text := FormatLength(Elem.TopMM, FUnit);
-      edElemWidth.Text := FormatLength(Elem.WidthMM, FUnit);
-      edElemHeight.Text := FormatLength(Elem.HeightMM, FUnit);
+      cbFont.Text := '';
+      cbSize.Text := '';
+      btnBold.Down := False;
+      btnAlignLeft.Down := True;
+      exit;
     end;
+
+  lblSelected.Caption := ElementCaption(Elem);
+  if Elem.Kind = lekText then
+    edElemText.Text := Elem.Text
+  else
+    edElemText.Text := '';
+  edElemLeft.Text := FormatLength(Elem.LeftMM, FUnit);
+  edElemTop.Text := FormatLength(Elem.TopMM, FUnit);
+  edElemWidth.Text := FormatLength(Elem.WidthMM, FUnit);
+  edElemHeight.Text := FormatLength(Elem.HeightMM, FUnit);
+  cbFont.Text := Elem.FontName;
+  cbSize.Text := FormatFontSize(Elem.FontSize);
+  btnBold.Down := Elem.Bold;
+  case Elem.Align of
+    ltaCenter: btnAlignCenter.Down := True;
+    ltaRight:  btnAlignRight.Down := True;
+  else
+    btnAlignLeft.Down := True;
+  end;
 end;
 
 { ---- elements ---- }
 
-// A new field is sized to its sample value in the default font.
-procedure TfrmLabelDesigner.AddFieldAt(AFieldIndex: Integer; const AXMM, AYMM: Double);
+{ The field list's entry AListIndex goes on the label, centred on the point.
+  A field is sized to its sample value in the default font, and the arrow
+  keys move it straight away. Fixed text starts as "Text", selected in the
+  Text box for the store to type over. }
+procedure TfrmLabelDesigner.AddListItemAt(AListIndex: Integer; const AXMM, AYMM: Double);
 var
   Info: TLabelFieldInfo;
   TextW, TextH: Double;
 begin
-  if not FEditor.HasDesign or (AFieldIndex < 0) or (AFieldIndex > High(FFields)) then
+  if not FEditor.HasDesign or (AListIndex < 0) or (AListIndex > Length(FFields)) then
     exit;
-  Info := FFields[AFieldIndex];
-  MeasureLabelText(DefaultLabelFontName, DefaultLabelFontSize, False, Info.Sample, TextW, TextH);
-  FEditor.AddField(Info.Id, AXMM, AYMM, TextW, TextH);
-  FocusCanvas;   // so the arrow keys move it straight away
+  if AListIndex = FixedTextIndex then
+    begin
+      MeasureLabelText(DefaultLabelFontName, DefaultLabelFontSize, False, NewTextDefault, TextW, TextH);
+      FEditor.AddText(NewTextDefault, AXMM, AYMM, TextW, TextH);
+      edElemText.SetFocus;
+      edElemText.SelectAll;
+    end
+  else
+    begin
+      Info := FFields[AListIndex - 1];
+      MeasureLabelText(DefaultLabelFontName, DefaultLabelFontSize, False, Info.Sample, TextW, TextH);
+      FEditor.AddField(Info.Id, AXMM, AYMM, TextW, TextH);
+      FocusCanvas;
+    end;
 end;
 
-// Double-click: the field goes in the middle of the label.
+// Double-click: it goes in the middle of the label.
 procedure TfrmLabelDesigner.lbFieldsDblClick(Sender: TObject);
 begin
   if FEditor.HasDesign then
-    AddFieldAt(lbFields.ItemIndex, FEditor.Design.WidthMM / 2, FEditor.Design.HeightMM / 2);
+    AddListItemAt(lbFields.ItemIndex, FEditor.Design.WidthMM / 2, FEditor.Design.HeightMM / 2);
 end;
 
 procedure TfrmLabelDesigner.pbLabelDragOver(Sender, Source: TObject; X, Y: Integer;
@@ -741,7 +1018,7 @@ begin
   Accept := (Source = lbFields) and FEditor.HasDesign and (lbFields.ItemIndex >= 0);
 end;
 
-// Dropped: the field is centred where it was let go.
+// Dropped: it is centred where it was let go.
 procedure TfrmLabelDesigner.pbLabelDragDrop(Sender, Source: TObject; X, Y: Integer);
 var
   Scale: TLabelScale;
@@ -749,7 +1026,7 @@ begin
   if Source <> lbFields then
     exit;
   Scale := CanvasScale;
-  AddFieldAt(lbFields.ItemIndex, Scale.ToMMX(X), Scale.ToMMY(Y));
+  AddListItemAt(lbFields.ItemIndex, Scale.ToMMX(X), Scale.ToMMY(Y));
 end;
 
 procedure TfrmLabelDesigner.btnRemoveClick(Sender: TObject);

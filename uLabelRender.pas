@@ -8,19 +8,30 @@
 
   Two halves:
     - Layout: TLabelScale, LabelRect, ElementRect, ElementText,
-      FontHeightPixels, and the designer's resize handles (HandleRect,
-      HandleAt). Plain arithmetic, checked by the console tests.
-    - Painting: DrawLabel, and for the designer DrawSelection and
-      MeasureLabelText. GDI calls on a TCanvas.
+      FontHeightPixels, FitTextHeight, FontLineTooTall, and the designer's resize handles
+      (HandleRect, HandleAt). Plain arithmetic, checked by the console tests.
+    - Painting: DrawLabel, FitElementFont, and for the designer
+      DrawSelection, MeasureLabelText and LabelFontNames. GDI calls.
 
   Fonts are sized with Font.Height in the surface's own pixels, never with
   Font.Size, which assumes the screen's dots per inch and would be wrong on a
-  printer. }
+  printer.
+
+  Text too long for its box gets smaller until it fits (FitTextHeight), down
+  to LabelShrinkMinFontSize; past that it is cut, ending in "...". A value is
+  never cut silently: "$12,500" cut to "$12,50" would mislead a customer. }
 
 interface
 
 uses
-  Winapi.Windows, System.Types, Vcl.Graphics, uLabelDesign, uLabelFields;
+  Winapi.Windows, System.SysUtils, System.Types, Vcl.Graphics, uLabelDesign, uLabelFields;
+
+const
+  // Text too long for its box is drawn smaller, but not below this (points).
+  LabelShrinkMinFontSize = 4;
+  // A font whose line is more than this many times the size of its letters
+  // is not offered for labels (FontLineTooTall).
+  LabelMaxLineToLetterRatio = 2;
 
 type
   { How millimetres become pixels on one surface. }
@@ -57,6 +68,27 @@ function ElementSampleText(AElement: TLabelElement): string;
 
 { A font size in points as a character height in the surface's pixels. }
 function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Integer;
+
+{ The character height, in pixels, a line of text is drawn at in a box
+  ABoxWidthPx wide: AHeightPx when it fits; otherwise the largest height that
+  fits, but not below AMinHeightPx. ATextWidthAt gives the text's width at a
+  character height. ACut is True when the text is too wide even at the
+  smallest height.
+  Only the width counts. It changes with the item (a longer description, a
+  bigger price); the height is the same for every item, so the designer
+  shows it as it prints. }
+function FitTextHeight(AHeightPx, AMinHeightPx, ABoxWidthPx: Integer;
+  const ATextWidthAt: TFunc<Integer, Integer>; out ACut: Boolean): Integer;
+
+{ True for a font whose line is more than LabelMaxLineToLetterRatio times the
+  size of its letters, from its metrics: ALineHeight (tmHeight) and the room
+  above the letters inside it (tmInternalLeading); the letters' size is the
+  difference. Most fonts' line is 1.1 to 1.4 times the letters. A few fonts
+  made for many scripts or for maths reserve 2.3 to 5.6 times
+  (Javanese Text, Sans Serif Collection, Cambria Math): in a box sized for
+  their letters they land high and are cut, and a box sized for their line
+  takes the whole label. }
+function FontLineTooTall(ALineHeight, AInternalLeading: Integer): Boolean;
 
 type
   { The designer's resize handles on the selected element: four corners,
@@ -106,10 +138,22 @@ procedure DrawSelection(ACanvas: TCanvas; const AScale: TLabelScale; AElement: T
 procedure MeasureLabelText(const AFontName: string; const AFontSize: Double; ABold: Boolean;
   const AText: string; out AWidthMM, AHeightMM: Double);
 
+{ Sets ACanvas's font to AElement's, at the height AText fits the element's
+  box (FitTextHeight, from its own size down to LabelShrinkMinFontSize), and
+  returns that height in pixels. ACut: too long even then. }
+function FitElementFont(ACanvas: TCanvas; AElement: TLabelElement; const AText: string;
+  const AScale: TLabelScale; out ACut: Boolean): Integer;
+
+{ The fonts a label can use on this PC, sorted: the scalable ones. Raster
+  fonts are left out (they can't be sized to a printer's dots), and so are
+  the sideways '@' fonts and the ones whose line is too tall for a tag
+  (FontLineTooTall). A design that already has one keeps it. }
+function LabelFontNames: TArray<string>;
+
 implementation
 
 uses
-  System.Math, System.SysUtils, uLabelUnits;
+  System.Math, System.Classes, uLabelUnits;
 
 const
   PointsPerInch = 72;
@@ -200,6 +244,38 @@ begin
   Result := Max(1, Round(ASizePt * AScale.Dpi * AScale.Zoom / PointsPerInch));
 end;
 
+function FitTextHeight(AHeightPx, AMinHeightPx, ABoxWidthPx: Integer;
+  const ATextWidthAt: TFunc<Integer, Integer>; out ACut: Boolean): Integer;
+var
+  Width: Integer;
+begin
+  ACut := False;
+  Result := AHeightPx;
+  Width := ATextWidthAt(Result);
+  if (Width <= ABoxWidthPx) or (Width <= 0) then
+    exit;
+
+  AMinHeightPx := EnsureRange(AMinHeightPx, 1, AHeightPx);   // never bigger, never under a pixel
+  // A text's width grows about in step with its height: start from that
+  // guess, then step to the exact fit (hinting makes small sizes wider).
+  Result := EnsureRange(Trunc(AHeightPx * ABoxWidthPx / Width), AMinHeightPx, AHeightPx);
+  if ATextWidthAt(Result) > ABoxWidthPx then
+    while (Result > AMinHeightPx) and (ATextWidthAt(Result) > ABoxWidthPx) do
+      Dec(Result)
+  else
+    while (Result + 1 < AHeightPx) and (ATextWidthAt(Result + 1) <= ABoxWidthPx) do
+      Inc(Result);
+  ACut := ATextWidthAt(Result) > ABoxWidthPx;
+end;
+
+function FontLineTooTall(ALineHeight, AInternalLeading: Integer): Boolean;
+var
+  LetterHeight: Integer;
+begin
+  LetterHeight := ALineHeight - AInternalLeading;
+  Result := (LetterHeight <= 0) or (ALineHeight > LabelMaxLineToLetterRatio * LetterHeight);
+end;
+
 function HandleRect(const AScale: TLabelScale; AElement: TLabelElement;
   AHandle: TLabelHandle; ASizePx: Integer): TRect;
 var
@@ -258,19 +334,45 @@ begin
     AFont.Style := [];
 end;
 
+function FitElementFont(ACanvas: TCanvas; AElement: TLabelElement; const AText: string;
+  const AScale: TLabelScale; out ACut: Boolean): Integer;
+var
+  Canvas: TCanvas;
+  Text: string;
+begin
+  Canvas := ACanvas;   // the measuring function below captures these
+  Text := AText;
+  SetElementFont(ACanvas.Font, AElement.FontName, AElement.FontSize, AElement.Bold, AScale);
+  Result := FitTextHeight(
+    FontHeightPixels(AScale, AElement.FontSize),
+    FontHeightPixels(AScale, Min(LabelShrinkMinFontSize, AElement.FontSize)),
+    ElementRect(AScale, AElement).Width,
+    function(AHeight: Integer): Integer
+    begin
+      Canvas.Font.Height := -AHeight;
+      Result := Canvas.TextWidth(Text);
+    end,
+    ACut);
+  ACanvas.Font.Height := -Result;
+end;
+
 procedure DrawElementText(ACanvas: TCanvas; AElement: TLabelElement; const AText: string;
   const AScale: TLabelScale; AColor: TColor);
 var
   R: TRect;
+  Cut: Boolean;
+  Flags: Cardinal;
 begin
   R := ElementRect(AScale, AElement);
-  SetElementFont(ACanvas.Font, AElement.FontName, AElement.FontSize, AElement.Bold, AScale);
+  FitElementFont(ACanvas, AElement, AText, AScale, Cut);
   ACanvas.Font.Color := AColor;
   ACanvas.Brush.Style := bsClear;
   // DT_NOPREFIX: an '&' in a description is printed, not taken as a shortcut.
   // Without DT_NOCLIP the text is cut at the element's edges.
-  DrawText(ACanvas.Handle, PChar(AText), Length(AText), R,
-           DT_SINGLELINE or DT_VCENTER or DT_NOPREFIX or AlignFlags[AElement.Align]);
+  Flags := DT_SINGLELINE or DT_VCENTER or DT_NOPREFIX or AlignFlags[AElement.Align];
+  if Cut then
+    Flags := Flags or DT_END_ELLIPSIS;   // shows that something is missing
+  DrawText(ACanvas.Handle, PChar(AText), Length(AText), R, Flags);
 end;
 
 procedure DrawElementFrame(ACanvas: TCanvas; AElement: TLabelElement; const AScale: TLabelScale);
@@ -396,6 +498,46 @@ begin
     AHeightMM := Bmp.Canvas.TextHeight('Ag') / Scale.PixelsPerMM;
   finally
     Bmp.Free;
+  end;
+end;
+
+// EnumFontFamiliesEx calls this once per font and script. AMetric is a
+// NEWTEXTMETRICEX for a TrueType font and a plain TEXTMETRIC otherwise; both
+// begin with the TEXTMETRIC fields, the only ones read here.
+function AddLabelFont(ALogFont: PEnumLogFontEx; AMetric: PNewTextMetricEx; AFontType: DWORD;
+  AList: LPARAM): Integer; stdcall;
+var
+  Name: string;
+begin
+  Name := ALogFont.elfLogFont.lfFaceName;
+  if (Name <> '') and (Name[1] <> '@') and ((AFontType and RASTER_FONTTYPE) = 0) and
+     not FontLineTooTall(AMetric.ntmTm.tmHeight, AMetric.ntmTm.tmInternalLeading) then
+    TStringList(AList).Add(Name);
+  Result := 1;   // go on
+end;
+
+function LabelFontNames: TArray<string>;
+var
+  List: TStringList;
+  LogFont: TLogFont;
+  DC: HDC;
+begin
+  List := TStringList.Create;
+  try
+    List.CaseSensitive := False;
+    List.Sorted := True;
+    List.Duplicates := dupIgnore;
+    FillChar(LogFont, SizeOf(LogFont), 0);
+    LogFont.lfCharSet := DEFAULT_CHARSET;   // every font, once per script it covers
+    DC := GetDC(0);
+    try
+      EnumFontFamiliesEx(DC, LogFont, @AddLabelFont, LPARAM(List), 0);
+    finally
+      ReleaseDC(0, DC);
+    end;
+    Result := List.ToStringArray;
+  finally
+    List.Free;
   end;
 end;
 

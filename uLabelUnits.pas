@@ -5,7 +5,8 @@
   Designs are always stored in millimetres (uLabelDesign). The designer shows
   and accepts inches or millimetres, as the store prefers: label packaging in
   the US usually gives inches, some gives millimetres. Conversions, display
-  and typed-length parsing live here so the console tests can check them.
+  and typed-length parsing live here so the console tests can check them;
+  font sizes (points) too.
 
   No VCL, no database. }
 
@@ -35,6 +36,13 @@ function TryParseLength(const AText: string; AUnit: TLabelUnit; out AMM: Double)
 
 { For the per-user setting: 'in' / 'mm'. Anything else reads as inches. }
 function LabelUnitFromText(const AText: string): TLabelUnit;
+
+{ Font sizes are points, whatever the unit of lengths. For a box: 8, 7.5. }
+function FormatFontSize(const APoints: Double): string;
+
+{ A typed font size in points: 8, 7.5, 7,5, "8 pt". False for anything else,
+  or for 0 or less. The range is the editor's to check. }
+function TryParseFontSize(const AText: string; out APoints: Double): Boolean;
 
 implementation
 
@@ -99,6 +107,22 @@ begin
     Result := luMM
   else
     Result := luInch;
+end;
+
+function FormatFontSize(const APoints: Double): string;
+begin
+  Result := FormatFloat('0.#', APoints, Invariant);
+end;
+
+function TryParseFontSize(const AText: string; out APoints: Double): Boolean;
+var
+  S: string;
+begin
+  S := LowerCase(Trim(AText));
+  if S.EndsWith('pt') then
+    S := Trim(Copy(S, 1, Length(S) - 2));
+  S := StringReplace(S, ',', '.', [rfReplaceAll]);
+  Result := (S <> '') and TryStrToFloat(S, APoints, Invariant) and (APoints > 0);
 end;
 
 initialization

@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test is built and printed on the Epson 2026-12-09 (size right; the paper's corner 1.6 mm off the driver's), to commit.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode) next.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Today the stores design and print their tags in separate label software, either 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a, 2b, 2c done 2026-12-09 |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a, 2b, 2c, the early print test and 2d done 2026-12-09 |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -310,12 +310,58 @@ Epson TM-T20IV, 80 mm roll, the sample design (2.2 x 0.5 in). Measured from a ph
 
 For step 3: a printer's real corner can differ from what its driver reports. A per-printer **position adjustment** (left and top, in mm) is probably needed. Confirm on the borrowed tag printers before building it.
 
+### 2d built (2026-12-09, tested by the user the same day)
+
+- **A formatting bar above the label**, as in Word and the label programs: **Font**, **Size** (points), **B** (bold) and **Left / Center / Right**. It shows the selected element and changes it; with nothing selected it is greyed out.
+  - Picking a font or a size from its list applies at once. A typed one applies on Enter or on leaving the box, like the other boxes, and before any save.
+  - The font list has this PC's scalable fonts (TrueType and OpenType), except the few whose line is too tall for a tag (see the decisions).
+  - **Typing in the Font box completes the name** (the user's request after the first try): what is typed, counted from the start of the name, then the rest of the first font that begins with it, selected, so each key narrows it down. Entering the Font or Size box selects its value, so typing replaces it. The Font box is 25 % wider.
+- **Fixed text:** the first entry of the field list. Double-click it or drag it onto the label: a "Text" element appears, and the new **Text** box in the Selected group is ready to type over. Its text is the same on every tag.
+- **Text too long for its box gets smaller until it fits**, down to 4 points. Past that it is cut and ends with "…".
+- The Label group is more compact (Name beside its box), so the Selected group's new Text row still fits.
+- Code:
+  - `TLabelDesignEditor`: `AddText`, `SetSelectedText`, `SetSelectedFont`, `SetSelectedAlign`, and `TidyFontSize`.
+  - `uLabelRender`: `FitTextHeight` (the shrink rule, pure), `FontLineTooTall` (pure), `FitElementFont`, `LabelFontNames`, and `LabelShrinkMinFontSize`.
+  - `uLabelUnits`: `FormatFontSize`, `TryParseFontSize`.
+- `RunLabelTests.ps1`: 1611 checks pass.
+
+Decisions made while building:
+
+- **Text that doesn't fit shrinks; it is never cut silently.** "$12,500" cut to "$12,50" would mislead a customer, so a value is shown whole, smaller if need be. Below 4 points a 203 dpi printer can't print readable text, so the shrinking stops there and the text is cut with "…", which shows that something is missing.
+- **Only the width counts.** The width changes with the item (a longer description, a bigger price). The height is the same for every item, so the screen already shows it as it prints.
+- **Each surface fits its own text** (the screen at its zoom, the printer at its dots), so what is drawn always fits. The size may differ by a hair between screen and paper; never the result.
+- **A bigger font or a longer text grows the box**, keeping the text where it is (its left edge, centre or right edge as aligned, and its middle up and down), and on the label. A smaller one leaves the box as it is: the store may have made it wide on purpose for longer values. Double-click still fits it tight.
+- **Font sizes go in half points** (7.3 becomes 7.5), from 2 to 200. At 203 dpi a finer step changes nothing.
+- **Alignment moves the text inside its box**; the box stays.
+- **Bold and alignment are buttons that take no focus.** A value typed in a box and not yet applied is applied first, then the button.
+- **The VCL's own AutoComplete is off** in the Font and Size boxes. It added the key to the end of the whole text wherever the caret was (typing "a" into "Tahoma" gave "aTahoma"), and it applied each completion as if picked from the list (typing "12" applied 10 first). Our completion applies nothing until Enter, leaving the box, or a pick from the list.
+- The window's narrowest width went from 1100 to 1120 pixels, so the wider bar still fits.
+- **A font this PC hasn't got** (the design was made on another PC) is kept and shown by name until another is picked; Windows draws a look-alike. Warning about it at print time is left for step 3.
+- **Fonts whose line is more than twice the size of their letters are not in the list** (found in the first test: Sans Serif Collection drew its letters high and cut, and double-click made a box as tall as the label). Windows centres a font's whole line in the box, and the box is sized to that line. On the development PC (302 fonts) most lines are 1.1 to 1.4 times the letters and the tallest kept is 1.86; only three go over 2: Javanese Text (2.27), Sans Serif Collection (3.41) and Cambria Math (5.58), fonts for many scripts or for maths that reserve room for marks far above and below. None is a tag font, so leaving them out is simpler than drawing them differently. A design that already has one keeps it until another font is picked.
+- **New fixed text starts as "Text"**, left-aligned, in Arial 8, like a new field.
+
+### 2d tests
+
+1. Select a field → the bar above the label shows Arial, 8, **B** up, **Left** down. Click on an empty part of the label → the bar is greyed out.
+2. Pick another font from the Font list (**Arial Narrow** if the list has it: it comes with Office) → the text changes; the box stays if the text still fits, and grows if it doesn't.
+3. Pick **12** from the Size list → the text gets bigger and the box grows to fit, the text staying where it was (a left-aligned one grows to the right).
+4. Click in the Size box → its value is selected. Type 7.3 + Enter → it shows 7.5. Type `12` → nothing changes until Enter (no 10 on the way). Type 1 → "A font size can be from 2 to 200 points." Type `abc` → "Type the font size as a number of points ...". Each time the box goes back.
+5. Click in the Font box → its name is selected. Type `t` → the first font starting with T, the rest selected; go on to `tah` → **Tahoma**, with "oma" selected; the label hasn't changed yet. Enter → applied. Click in the middle of the name and type → it still completes from the start of the name. Type `zzz` + Enter → "There is no font "zzz" on this PC. Pick one from the list." Type `sans s` → no **Sans Serif Collection** (and no **Cambria Math** under `cam`): left out on purpose. The element that has it keeps it until another font is picked; pick one → double-click fits the box to the text again.
+6. **B** → bold, and again → not bold. **Center** and **Right** → the text moves inside its box; the box doesn't move.
+7. Type a new size and, without pressing Enter, click **B** → both are applied.
+8. Double-click **Fixed text** at the top of the field list → "Text" in the middle of the label, and the Text box (Selected group) with "Text" selected. Type `Thank you` + Enter → the label shows it; its box grew to fit. Drag **Fixed text** onto the label → another one where it was dropped.
+9. Empty the Text box + Enter → "Type the text. To have none, remove it from the label."; the text comes back. Select a field → the Text box is greyed out.
+10. **Shrinking:** select the "Thank you" text and drag its right handle to the left → the text gets smaller as the box narrows. Keep going → it stops shrinking and ends with "…".
+11. Show an item with a long description in a narrow description box → smaller text, or "…" if far too long.
+12. Save, close, reopen → fonts, sizes, bold, alignment and texts are kept. **Test Print** to PDF → the print matches the screen.
+
 ## Step 3: printing
 
 - `uLabelPrint` through `uPrinting` (`pdPriceTag`, the PC's item tag printer); `PriceTagDesigned` becomes True. (Started in the early print test: one label, Test Print, the warnings and the unprintable margin are done.)
 - One label per page.
 - Decide: set the paper size from the design (`DEVMODE` custom size), or ask the store to set the label stock in the driver, after trying the borrowed printers' drivers.
 - Decide: a per-printer position adjustment (left and top, in mm), set with the framed test label. The Epson printed 1.6 mm left of where its driver said (early print test results). Build it if the tag printers are off too.
+- Warn before printing when a design uses a font this PC hasn't got (designs are shared by all the store's PCs; 2d keeps such a font by name).
 - Test on every borrowed printer; record model, driver, dpi, label stock and result in a table here.
 
 ## Step 4: label queue

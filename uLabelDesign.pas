@@ -62,7 +62,8 @@ type
   TLabelEdges = set of TLabelEdge;
 
   { One thing printed on the label: an item field or fixed text, in a box.
-    The text is one line, centred vertically in the box and cut at its edges. }
+    The text is one line, centred vertically in the box. Too long for the
+    box, it is drawn smaller, then cut (uLabelRender). }
   TLabelElement = class
   private
     FKind: TLabelElementKind;

@@ -4,9 +4,9 @@
   (uLabelFields), designs and their JSON (uLabelDesign), the layout
   arithmetic and drawing (uLabelRender), and the designer's units, rulers and
   editor (uLabelUnits, uLabelRuler, uLabelEditor: label setup, then placing,
-  selecting, moving, resizing and removing elements), and the printer's page
-  and fit warnings (uLabelPage). Run after any change to
-  the uLabel* units:
+  selecting, moving, resizing and removing elements, fonts, alignment and
+  fixed text), text too long for its box, and the printer's page and fit
+  warnings (uLabelPage). Run after any change to the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
 
@@ -1407,6 +1407,343 @@ begin
   end;
 end;
 
+{ ---- 2d: fonts, alignment, fixed text, text too long for its box ---- }
+
+procedure FontSizes;
+var
+  P: Double;
+begin
+  CheckText(FormatFontSize(8), '8', 'whole size');
+  CheckText(FormatFontSize(7.5), '7.5', 'half size');
+  Check(TryParseFontSize('8', P) and SameValue(P, 8), 'typed 8');
+  Check(TryParseFontSize(' 7,5 ', P) and SameValue(P, 7.5), 'typed with a comma');
+  Check(TryParseFontSize('9 pt', P) and SameValue(P, 9), 'typed with pt');
+  Check(TryParseFontSize('10PT', P) and SameValue(P, 10), 'typed with PT');
+  Check(not TryParseFontSize('', P), 'blank: refused');
+  Check(not TryParseFontSize('big', P), 'not a number: refused');
+  Check(not TryParseFontSize('0', P), 'zero: refused');
+  Check(not TryParseFontSize('-3', P), 'negative: refused');
+
+  CheckNum(TidyFontSize(8), 8, 'whole stays');
+  CheckNum(TidyFontSize(7.3), 7.5, '7.3 to 7.5');
+  CheckNum(TidyFontSize(7.2), 7, '7.2 to 7');
+  CheckNum(TidyFontSize(7.25), 7.5, 'a quarter goes up');
+  CheckNum(TidyFontSize(6.75), 7, 'three quarters go up');
+end;
+
+// The shrink rule alone, with made-up text widths.
+procedure FitHeights;
+var
+  Cut: Boolean;
+  Calls: Integer;
+  Linear, Wide, Narrow: TFunc<Integer, Integer>;
+begin
+  Calls := 0;
+  Linear := function(H: Integer): Integer begin Inc(Calls); Result := H * 10; end;
+  Wide := function(H: Integer): Integer begin Result := H * 10 + 40; end;     // small sizes relatively wider
+  Narrow := function(H: Integer): Integer begin Result := H * 10 - 40; end;
+
+  CheckInt(FitTextHeight(20, 5, 300, Linear, Cut), 20, 'fits: own height');
+  Check(not Cut, 'fits: not cut');
+  CheckInt(Calls, 1, 'fits: measured once');
+  CheckInt(FitTextHeight(20, 5, 200, Linear, Cut), 20, 'exactly fits: own height');
+  CheckInt(FitTextHeight(20, 5, 150, Linear, Cut), 15, 'too wide: the largest that fits');
+  Check(not Cut, 'shrunk: not cut');
+  CheckInt(FitTextHeight(20, 5, 155, Linear, Cut), 15, 'between two heights: the smaller');
+  CheckInt(FitTextHeight(20, 5, 150, Wide, Cut), 11, 'guess too big: steps down');
+  CheckInt(FitTextHeight(20, 5, 150, Narrow, Cut), 19, 'guess too small: steps up');
+  CheckInt(FitTextHeight(20, 18, 150, Linear, Cut), 18, 'not below the smallest');
+  Check(Cut, 'too wide at the smallest: cut');
+  CheckInt(FitTextHeight(20, 30, 150, Linear, Cut), 20, 'smallest above its own: no shrinking');
+  Check(Cut, 'no shrinking and too wide: cut');
+  CheckInt(FitTextHeight(20, 5, 0, Linear, Cut), 5, 'no room: the smallest');
+  Check(Cut, 'no room: cut');
+  CheckInt(FitTextHeight(20, 5, 100, function(H: Integer): Integer begin Result := 0; end, Cut),
+           20, 'no text: own height');
+  Check(not Cut, 'no text: not cut');
+end;
+
+// The real thing on a label printer's dots: a longer price gets smaller.
+procedure Shrinking;
+const
+  Dpi = 203;
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  E: TLabelElement;
+  S: TLabelScale;
+  Own, Least, H: Integer;
+  Cut: Boolean;
+  W, Hgt: Double;
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  try
+    S := LabelScale(Dpi, 1, Point(0, 0));
+    E := D.AddField(LabelFieldPrice, 0, 0, 10, 5);
+    E.FontSize := 8;
+    E.Bold := True;
+    Own := FontHeightPixels(S, 8);
+    Least := FontHeightPixels(S, LabelShrinkMinFontSize);
+
+    // The box fits "$1,250" with room to spare.
+    MeasureLabelText(E.FontName, E.FontSize, True, '$1,250', W, Hgt);
+    E.WidthMM := W + 1;
+    E.HeightMM := Hgt + 0.4;
+    H := FitElementFont(Bmp.Canvas, E, '$1,250', S, Cut);
+    CheckInt(H, Own, 'the sample fits: own size');
+    Check(not Cut, 'the sample fits: not cut');
+    CheckInt(-Bmp.Canvas.Font.Height, H, 'the canvas is left at that size');
+
+    H := FitElementFont(Bmp.Canvas, E, '$12,500', S, Cut);
+    Check((H < Own) and (H >= Least), Format('a bigger price is smaller: %d of %d', [H, Own]));
+    Check(not Cut, 'a bigger price: not cut');
+    Check(Bmp.Canvas.TextWidth('$12,500') <= ElementRect(S, E).Width, 'a bigger price fits its box');
+
+    H := FitElementFont(Bmp.Canvas, E, 'Yellow Gold Diamond Tennis Bracelet', S, Cut);
+    CheckInt(H, Least, 'far too long: the smallest size');
+    Check(Cut, 'far too long: cut');
+
+    E.FontSize := 3;
+    H := FitElementFont(Bmp.Canvas, E, 'Yellow Gold Diamond Tennis Bracelet', S, Cut);
+    CheckInt(H, FontHeightPixels(S, 3), 'already under the smallest: not shrunk');
+    Check(Cut, 'already under the smallest: cut');
+  finally
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
+// One check per rule, not per font: the count of checks stays the same on
+// every PC.
+procedure FontNames;
+var
+  Names: TArray<string>;
+  i: Integer;
+  HasArial: Boolean;
+  Sideways, Raster, Unsorted, TallLine: string;
+begin
+  // Line height and the room above the letters, measured at 100-pixel letters.
+  Check(not FontLineTooTall(112, 12), 'Arial''s line (1.12 x its letters) is fine');
+  Check(not FontLineTooTall(133, 33), 'Segoe UI''s line (1.33 x) is fine');
+  Check(not FontLineTooTall(186, 86), 'Nirmala Text''s line (1.86 x) is fine');
+  Check(not FontLineTooTall(200, 100), 'exactly twice its letters is still fine');
+  Check(FontLineTooTall(201, 101), 'just over twice its letters is too tall');
+  Check(FontLineTooTall(227, 127), 'Javanese Text''s line (2.27 x) is too tall');
+  Check(FontLineTooTall(341, 241), 'Sans Serif Collection''s line (3.41 x) is too tall');
+  Check(FontLineTooTall(558, 458), 'Cambria Math''s line (5.58 x) is too tall');
+  Check(FontLineTooTall(100, 100), 'no room for letters: too tall');
+  Check(FontLineTooTall(0, 0), 'no metrics: too tall');
+
+  Names := LabelFontNames;
+  Check(Length(Names) > 0, 'this PC has fonts');
+  HasArial := False;
+  for i := 0 to High(Names) do
+    begin
+      if SameText(Names[i], 'Arial') then
+        HasArial := True;
+      if Copy(Names[i], 1, 1) = '@' then
+        Sideways := Names[i];
+      // Raster fonts that every Windows has.
+      if SameText(Names[i], 'Fixedsys') or SameText(Names[i], 'Terminal') then
+        Raster := Names[i];
+      if (i > 0) and (AnsiCompareText(Names[i - 1], Names[i]) >= 0) then
+        Unsorted := Names[i];
+      // Fonts with a line too tall for a tag (not on every PC: absent passes).
+      if SameText(Names[i], 'Cambria Math') or SameText(Names[i], 'Sans Serif Collection') or
+         SameText(Names[i], 'Javanese Text') then
+        TallLine := Names[i];
+    end;
+  Check(HasArial, 'Arial, the default font, is there');
+  CheckText(Sideways, '', 'no sideways fonts');
+  CheckText(Raster, '', 'no raster fonts');
+  CheckText(TallLine, '', 'no fonts with a line too tall for a tag');
+  CheckText(Unsorted, '', 'sorted, each once');
+end;
+
+procedure EditorText;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E, F: TLabelElement;
+  Raised: Boolean;
+  Before: Integer;
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Check(Ed.AddText('Thank you', 10, 5, 10, 3.2) = nil, 'no design: no text added');
+    CheckInt(Counter.Count, 0, 'no design: no event');
+
+    Ed.Open(TLabelDesign.Create, 1);               // 55.88 x 12.7
+    Counter.Count := 0;
+    Raised := False;
+    try
+      Ed.AddText('   ', 10, 5, 0, 3.2);
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, 'blank text: refused');
+    CheckInt(Ed.Design.Elements.Count, 0, 'blank text: nothing added');
+    CheckInt(Counter.Count, 0, 'blank text: no event');
+
+    E := Ed.AddText('  Thank you  ', 20, 6, 14, 3.2);
+    Check(E.Kind = lekText, 'added: fixed text');
+    CheckText(E.Text, 'Thank you', 'added: trimmed');
+    CheckNum(E.WidthMM, 15, 'added: text width + room');
+    CheckNum(E.HeightMM, 3.6, 'added: text height + room');
+    CheckNum(E.LeftMM, 12.5, 'added: centred across');
+    CheckNum(E.TopMM, 4.2, 'added: centred down');
+    CheckInt(Ed.SelectedIndex, 0, 'added: selected');
+    Check(Ed.Modified, 'added: to save');
+    CheckInt(Counter.Count, 1, 'added: one event');
+
+    // A shorter text: the box stays (double-click fits it).
+    Ed.SetSelectedText('Thanks', 8, 3.2);
+    CheckText(E.Text, 'Thanks', 'text changed');
+    CheckNum(E.WidthMM, 15, 'shorter text: the box stays');
+    CheckInt(Counter.Count, 2, 'text changed: one event');
+    Ed.SetSelectedText(' Thanks ', 8, 3.2);
+    CheckInt(Counter.Count, 2, 'same text: no event');
+
+    // A longer text: the box grows, the text staying where it is.
+    Ed.SetSelectedText('Thank you for shopping', 30, 3.2);
+    CheckNum(E.LeftMM, 12.5, 'left-aligned grows to the right');
+    CheckNum(E.WidthMM, 31, 'grown to the text');
+    CheckNum(E.HeightMM, 3.6, 'height kept');
+    CheckInt(Counter.Count, 3, 'text and box: one event');
+    E.Align := ltaCenter;
+    Ed.SetSelectedText('Thank you for shopping with us', 40, 3.2);
+    CheckNum(E.LeftMM, 7.5, 'centred grows both ways');
+    CheckNum(E.WidthMM, 41, 'centred: grown');
+    E.Align := ltaRight;
+    Ed.SetSelectedText('Thank you for shopping with us today', 50, 3.2);
+    CheckNum(E.LeftMM, 0, 'right-aligned grows to the left, kept on the label');
+    CheckNum(E.WidthMM, 51, 'right-aligned: grown');
+    Ed.SetSelectedText('Big', 5, 6);
+    CheckNum(E.HeightMM, 6.4, 'a taller text: the box grows down and up');
+    CheckNum(E.TopMM, 2.8, 'a taller text: its middle stays');
+    CheckNum(E.WidthMM, 51, 'a taller text: the width stays');
+
+    Before := Counter.Count;
+    Raised := False;
+    try
+      Ed.SetSelectedText('', 0, 3.2);
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, 'emptied: refused');
+    CheckText(E.Text, 'Big', 'emptied: the text stays');
+    CheckInt(Counter.Count, Before, 'emptied: no event');
+
+    // A field has no text of its own.
+    F := Ed.AddField(LabelFieldPrice, 40, 6, 10, 3.2);
+    Before := Counter.Count;
+    Ed.SetSelectedText('$5', 4, 3.2);
+    Check((F.Text = '') and (Counter.Count = Before), 'a field: no text to change');
+    Ed.Select(-1);
+    Ed.SetSelectedText('X', 4, 3.2);
+    CheckInt(Counter.Count, Before + 1, 'nothing selected: only the deselect event');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
+procedure EditorFont;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E: TLabelElement;
+  Before: Integer;
+
+  procedure Refused(const AName: string; const ASize: Double; const AWhat: string);
+  var
+    Raised: Boolean;
+  begin
+    Before := Counter.Count;
+    Raised := False;
+    try
+      Ed.SetSelectedFont(AName, ASize, False, 5, 3.2);
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, AWhat + ': refused');
+    CheckInt(Counter.Count, Before, AWhat + ': no event');
+    Check(SameValue(E.FontSize, 7.5) and E.Bold, AWhat + ': font unchanged');
+  end;
+
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Ed.Open(TLabelDesign.Create, 1);
+    E := Ed.Design.AddField(LabelFieldPrice, 10, 4, 20, 4);
+    Counter.Count := 0;
+    Ed.SetSelectedFont('Arial Narrow', 9, True, 5, 3.2);
+    Ed.SetSelectedAlign(ltaRight);
+    CheckInt(Counter.Count, 0, 'nothing selected: nothing set');
+    Check(E.FontName = DefaultLabelFontName, 'nothing selected: font unchanged');
+
+    Ed.Select(0);
+    Counter.Count := 0;
+    Ed.SetSelectedFont(' Arial Narrow ', 7.3, True, 5, 3.2);
+    CheckText(E.FontName, 'Arial Narrow', 'font name, trimmed');
+    CheckNum(E.FontSize, 7.5, 'size to the half point');
+    Check(E.Bold, 'bold');
+    Check(Ed.Modified, 'font: to save');
+    CheckInt(Counter.Count, 1, 'font: one event');
+    CheckNum(E.WidthMM, 20, 'smaller text than the box: the box stays');
+    CheckNum(E.HeightMM, 4, 'smaller text than the box: the height stays');
+    Ed.SetSelectedFont('Arial Narrow', 7.5, True, 5, 3.2);
+    CheckInt(Counter.Count, 1, 'same font: no event');
+
+    Refused('', 8, 'no font name');
+    Refused('Arial', 1.7, 'under 2 points');
+    Refused('Arial', 250, 'over 200 points');
+    Refused('Arial', 200.25, 'rounds to 200.5');
+    Refused('Arial', 1E30, 'far too big to round');
+    Refused('Arial', NaN, 'not a number');
+    Ed.SetSelectedFont('Arial', 1.75, True, 5, 3.2);
+    CheckNum(E.FontSize, 2, '1.75 rounds to 2: the smallest');
+    Ed.SetSelectedFont('Arial', 200.2, True, 5, 3.2);
+    CheckNum(E.FontSize, 200, '200.2 rounds to 200: the biggest');
+
+    // A bigger font: the box grows to the text, the text staying put.
+    Ed.SetSelectedFont('Arial Narrow', 12, True, 25, 5);
+    CheckNum(E.LeftMM, 10, 'left-aligned: grows to the right');
+    CheckNum(E.WidthMM, 26, 'grown across');
+    CheckNum(E.HeightMM, 5.4, 'grown down and up');
+    CheckNum(E.TopMM, 3.3, 'its middle stays');
+
+    // Alignment: the text moves in its box; the box stays.
+    Before := Counter.Count;
+    Ed.SetSelectedAlign(ltaRight);
+    Check(E.Align = ltaRight, 'aligned right');
+    CheckInt(Counter.Count, Before + 1, 'align: one event');
+    CheckNum(E.LeftMM, 10, 'align: the box stays');
+    Ed.SetSelectedAlign(ltaRight);
+    CheckInt(Counter.Count, Before + 1, 'same alignment: no event');
+    Ed.SetSelectedFont('Arial', 7.5, True, 30, 5);
+    CheckNum(E.Bounds.RightMM, 36, 'right-aligned grows to the left: its right edge stays');
+    CheckNum(E.WidthMM, 31, 'right-aligned: grown');
+
+    // All of it is saved.
+    Ed.Design.LoadFromJSON(Ed.Design.ToJSON);
+    E := Ed.Design.Elements[0];
+    Check((E.FontName = 'Arial') and SameValue(E.FontSize, 7.5) and E.Bold and (E.Align = ltaRight),
+          'font and alignment survive saving');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -1442,6 +1779,12 @@ begin
     PageFromCaps;
     FitWarnings;
     EdgeFrame;
+    FontSizes;
+    FitHeights;
+    Shrinking;
+    FontNames;
+    EditorText;
+    EditorFont;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do
