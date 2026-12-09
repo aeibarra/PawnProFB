@@ -3,7 +3,7 @@ object frmLabelDesigner: TfrmLabelDesigner
   Top = 0
   BorderIcons = [biSystemMenu, biMaximize]
   Caption = 'Label Designer'
-  ClientHeight = 580
+  ClientHeight = 640
   ClientWidth = 1240
   Color = clBtnFace
   Constraints.MinHeight = 480
@@ -107,7 +107,7 @@ object frmLabelDesigner: TfrmLabelDesigner
     Left = 0
     Top = 56
     Width = 180
-    Height = 476
+    Height = 536
     Align = alLeft
     BevelOuter = bvNone
     TabOrder = 1
@@ -125,12 +125,35 @@ object frmLabelDesigner: TfrmLabelDesigner
       Caption = 'Drag a field onto the label, or double-click it.'
       WordWrap = True
     end
+    object lblCanvasHint: TLabel
+      AlignWithMargins = True
+      Left = 12
+      Top = 408
+      Width = 160
+      Height = 120
+      Margins.Left = 12
+      Margins.Top = 0
+      Margins.Right = 8
+      Margins.Bottom = 8
+      Align = alBottom
+      Caption =
+        'On the label, drag a field to move it, or a handle to resize it.' +
+        ' Double-click it to fit its box to its text. The arrow keys move' +
+        ' it 0.1 mm, with Shift 1 mm; Delete removes it.'
+      Font.Charset = ANSI_CHARSET
+      Font.Color = clGrayText
+      Font.Height = -13
+      Font.Name = 'Segoe UI'
+      Font.Style = []
+      ParentFont = False
+      WordWrap = True
+    end
     object lbFields: TListBox
       AlignWithMargins = True
       Left = 12
       Top = 50
       Width = 160
-      Height = 418
+      Height = 350
       Margins.Left = 12
       Margins.Top = 0
       Margins.Right = 8
@@ -146,7 +169,7 @@ object frmLabelDesigner: TfrmLabelDesigner
     Left = 970
     Top = 56
     Width = 270
-    Height = 476
+    Height = 536
     Align = alRight
     BevelOuter = bvNone
     TabOrder = 3
@@ -154,54 +177,54 @@ object frmLabelDesigner: TfrmLabelDesigner
       Left = 8
       Top = 4
       Width = 252
-      Height = 208
+      Height = 190
       Caption = ' Label '
       TabOrder = 0
       object lblName: TLabel
         Left = 12
-        Top = 26
+        Top = 24
         Width = 41
         Height = 20
         Caption = 'Name:'
       end
       object lblWidth: TLabel
         Left = 12
-        Top = 96
+        Top = 86
         Width = 44
         Height = 20
         Caption = 'Width:'
       end
       object lblWidthUnit: TLabel
         Left = 178
-        Top = 96
+        Top = 86
         Width = 12
         Height = 20
         Caption = 'in'
       end
       object lblHeight: TLabel
         Left = 12
-        Top = 132
+        Top = 120
         Width = 49
         Height = 20
         Caption = 'Height:'
       end
       object lblHeightUnit: TLabel
         Left = 178
-        Top = 132
+        Top = 120
         Width = 12
         Height = 20
         Caption = 'in'
       end
       object lblUnits: TLabel
         Left = 12
-        Top = 168
+        Top = 154
         Width = 38
         Height = 20
         Caption = 'Units:'
       end
       object edName: TEdit
         Left = 12
-        Top = 50
+        Top = 46
         Width = 228
         Height = 28
         MaxLength = 60
@@ -211,7 +234,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       end
       object edWidth: TEdit
         Left = 80
-        Top = 92
+        Top = 82
         Width = 90
         Height = 28
         TabOrder = 1
@@ -220,7 +243,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       end
       object edHeight: TEdit
         Left = 80
-        Top = 128
+        Top = 116
         Width = 90
         Height = 28
         TabOrder = 2
@@ -229,7 +252,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       end
       object cbUnits: TComboBox
         Left = 80
-        Top = 164
+        Top = 150
         Width = 130
         Height = 28
         Style = csDropDownList
@@ -242,14 +265,14 @@ object frmLabelDesigner: TfrmLabelDesigner
     end
     object gbElement: TGroupBox
       Left = 8
-      Top = 218
+      Top = 200
       Width = 252
-      Height = 142
+      Height = 228
       Caption = ' Selected '
       TabOrder = 1
       object lblSelected: TLabel
         Left = 12
-        Top = 26
+        Top = 24
         Width = 228
         Height = 20
         AutoSize = False
@@ -262,43 +285,130 @@ object frmLabelDesigner: TfrmLabelDesigner
         Font.Style = [fsBold]
         ParentFont = False
       end
-      object lblSelectedHint: TLabel
+      object lblElemLeft: TLabel
         Left = 12
+        Top = 54
+        Width = 29
+        Height = 20
+        Caption = 'Left:'
+      end
+      object lblElemLeftUnit: TLabel
+        Left = 178
+        Top = 54
+        Width = 12
+        Height = 20
+        Caption = 'in'
+      end
+      object lblElemTop: TLabel
+        Left = 12
+        Top = 88
+        Width = 28
+        Height = 20
+        Caption = 'Top:'
+      end
+      object lblElemTopUnit: TLabel
+        Left = 178
+        Top = 88
+        Width = 12
+        Height = 20
+        Caption = 'in'
+      end
+      object lblElemWidth: TLabel
+        Left = 12
+        Top = 122
+        Width = 44
+        Height = 20
+        Caption = 'Width:'
+      end
+      object lblElemWidthUnit: TLabel
+        Left = 178
+        Top = 122
+        Width = 12
+        Height = 20
+        Caption = 'in'
+      end
+      object lblElemHeight: TLabel
+        Left = 12
+        Top = 156
+        Width = 49
+        Height = 20
+        Caption = 'Height:'
+      end
+      object lblElemHeightUnit: TLabel
+        Left = 178
+        Top = 156
+        Width = 12
+        Height = 20
+        Caption = 'in'
+      end
+      object edElemLeft: TEdit
+        Left = 80
         Top = 50
-        Width = 228
-        Height = 40
-        AutoSize = False
-        Caption = 'Click a field on the label to select it.'
-        WordWrap = True
+        Width = 90
+        Height = 28
+        Enabled = False
+        TabOrder = 0
+        OnExit = edElementExit
+        OnKeyPress = PropertyKeyPress
+      end
+      object edElemTop: TEdit
+        Left = 80
+        Top = 84
+        Width = 90
+        Height = 28
+        Enabled = False
+        TabOrder = 1
+        OnExit = edElementExit
+        OnKeyPress = PropertyKeyPress
+      end
+      object edElemWidth: TEdit
+        Left = 80
+        Top = 118
+        Width = 90
+        Height = 28
+        Enabled = False
+        TabOrder = 2
+        OnExit = edElementExit
+        OnKeyPress = PropertyKeyPress
+      end
+      object edElemHeight: TEdit
+        Left = 80
+        Top = 152
+        Width = 90
+        Height = 28
+        Enabled = False
+        TabOrder = 3
+        OnExit = edElementExit
+        OnKeyPress = PropertyKeyPress
       end
       object btnRemove: TButton
         Left = 12
-        Top = 98
+        Top = 188
         Width = 90
-        Height = 32
+        Height = 30
         Caption = 'Remove'
         Enabled = False
-        TabOrder = 0
+        TabOrder = 4
         OnClick = btnRemoveClick
       end
     end
     object gbItem: TGroupBox
       Left = 8
-      Top = 366
+      Top = 434
       Width = 252
-      Height = 100
+      Height = 92
       Caption = ' Show an item '
       TabOrder = 2
       object lblItem: TLabel
         Left = 12
-        Top = 26
+        Top = 24
         Width = 90
         Height = 20
         Caption = 'Item number:'
       end
       object edItem: TEdit
         Left = 12
-        Top = 52
+        Top = 50
         Width = 140
         Height = 28
         TabOrder = 0
@@ -306,7 +416,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       end
       object btnShowItem: TButton
         Left = 160
-        Top = 50
+        Top = 48
         Width = 80
         Height = 32
         Caption = 'Show'
@@ -317,7 +427,7 @@ object frmLabelDesigner: TfrmLabelDesigner
   end
   object pnBottom: TPanel
     Left = 0
-    Top = 532
+    Top = 592
     Width = 1240
     Height = 48
     Align = alBottom
@@ -348,7 +458,7 @@ object frmLabelDesigner: TfrmLabelDesigner
     Left = 180
     Top = 56
     Width = 790
-    Height = 476
+    Height = 536
     Align = alClient
     BorderStyle = bsNone
     Color = 14211288

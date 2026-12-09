@@ -36,6 +36,8 @@ type
     procedure Changed(AModified: Boolean);
     function GetHasDesign: Boolean;
     function GetSelected: TLabelElement;
+    procedure ApplySelectedBounds(const ABounds: TLabelBounds);
+    procedure SizeForText(const ATextWidthMM, ATextHeightMM: Double; out AWidthMM, AHeightMM: Double);
   public
     constructor Create;
     destructor Destroy; override;
@@ -73,6 +75,23 @@ type
       corner if it is bigger than the label). Nothing selected: nothing. }
     procedure MoveSelectedTo(const ALeftMM, ATopMM: Double);
     procedure MoveSelectedBy(const ADXMM, ADYMM: Double);
+    { Resizing with the mouse: AEdges of AStart (the box when the drag began)
+      move by ADXMM across and ADYMM down; the other edges stay. An edge
+      stops at the label's edge, and short of the opposite edge so the box
+      keeps LabelMinElementSizeMM. }
+    procedure ResizeSelected(const AStart: TLabelBounds; AEdges: TLabelEdges;
+      const ADXMM, ADYMM: Double);
+    { Puts the selected element in a box typed by the store. Raises
+      ELabelDesignError, and changes nothing, when the box is smaller than
+      LabelMinElementSizeMM or does not fit on the label. A box that misses
+      by less than a typed inch's rounding is fitted exactly. }
+    procedure SetSelectedBounds(const ABounds: TLabelBounds);
+    { Fits the selected element's box to a text of ATextWidthMM x
+      ATextHeightMM (measured in its font), by the same rule as AddField.
+      The text stays where it is on the label: the box keeps its left edge,
+      centre or right edge as the text is aligned, and its middle up and
+      down; it is kept on the label. }
+    procedure FitSelectedToText(const ATextWidthMM, ATextHeightMM: Double);
     { Removes the selected element; nothing is selected afterwards. }
     procedure DeleteSelected;
 
@@ -95,11 +114,15 @@ function UniqueDesignName(const ABase: string; const ATaken: TArray<string>): st
 implementation
 
 uses
-  System.Math, uLabelFields;
+  System.Math, uLabelFields, uLabelUnits;
 
 const
   // Sizes closer than this are the same size (far finer than a printer dot).
   SameSizeMM = 0.0005;
+  // A typed box may miss the label by this much and still fit: inches are
+  // shown to 0.001 in (0.0254 mm), so a box typed to the label's edge in
+  // inches can land a hair past it.
+  FitToleranceMM = 0.03;
 
 // Positions are kept to a thousandth of a millimetre, as the JSON stores
 // them: 0.8 + 0.1 is 0.9, not 0.9000000000000001.
@@ -246,8 +269,7 @@ begin
   if not FindLabelField(AFieldId, Info) then
     raise ELabelDesignError.CreateFmt('There is no field "%s".', [AFieldId]);
 
-  W := Min(Max(RoundUpToTenth(ATextWidthMM + ElementPaddingXMM), LabelMinElementSizeMM), FDesign.WidthMM);
-  H := Min(Max(RoundUpToTenth(ATextHeightMM + ElementPaddingYMM), LabelMinElementSizeMM), FDesign.HeightMM);
+  SizeForText(ATextWidthMM, ATextHeightMM, W, H);
   Result := FDesign.AddField(Info.Id,
     TidyMM(KeepOnLabel(ACentreXMM - W / 2, W, FDesign.WidthMM)),
     TidyMM(KeepOnLabel(ACentreYMM - H / 2, H, FDesign.HeightMM)),
@@ -256,21 +278,46 @@ begin
   Changed(True);
 end;
 
-procedure TLabelDesignEditor.MoveSelectedTo(const ALeftMM, ATopMM: Double);
+// Sets the selected element's box, tidied; nothing happens when it is the
+// same box.
+procedure TLabelDesignEditor.ApplySelectedBounds(const ABounds: TLabelBounds);
 var
   E: TLabelElement;
-  NewLeft, NewTop: Double;
+  B: TLabelBounds;
 begin
   E := Selected;
   if E = nil then
     exit;
-  NewLeft := TidyMM(KeepOnLabel(ALeftMM, E.WidthMM, FDesign.WidthMM));
-  NewTop := TidyMM(KeepOnLabel(ATopMM, E.HeightMM, FDesign.HeightMM));
-  if SameValue(NewLeft, E.LeftMM, SameSizeMM) and SameValue(NewTop, E.TopMM, SameSizeMM) then
+  B := LabelBounds(TidyMM(ABounds.LeftMM), TidyMM(ABounds.TopMM),
+                   TidyMM(ABounds.WidthMM), TidyMM(ABounds.HeightMM));
+  if SameValue(B.LeftMM, E.LeftMM, SameSizeMM) and SameValue(B.TopMM, E.TopMM, SameSizeMM) and
+     SameValue(B.WidthMM, E.WidthMM, SameSizeMM) and SameValue(B.HeightMM, E.HeightMM, SameSizeMM) then
     exit;
-  E.LeftMM := NewLeft;
-  E.TopMM := NewTop;
+  E.Bounds := B;
   Changed(True);
+end;
+
+// The box for a text: the text plus some room, rounded up to a tenth of a
+// millimetre, at least the smallest size and at most the label.
+procedure TLabelDesignEditor.SizeForText(const ATextWidthMM, ATextHeightMM: Double;
+  out AWidthMM, AHeightMM: Double);
+begin
+  AWidthMM := Min(Max(RoundUpToTenth(ATextWidthMM + ElementPaddingXMM), LabelMinElementSizeMM),
+                  FDesign.WidthMM);
+  AHeightMM := Min(Max(RoundUpToTenth(ATextHeightMM + ElementPaddingYMM), LabelMinElementSizeMM),
+                   FDesign.HeightMM);
+end;
+
+procedure TLabelDesignEditor.MoveSelectedTo(const ALeftMM, ATopMM: Double);
+var
+  E: TLabelElement;
+begin
+  E := Selected;
+  if E = nil then
+    exit;
+  ApplySelectedBounds(LabelBounds(KeepOnLabel(ALeftMM, E.WidthMM, FDesign.WidthMM),
+                                  KeepOnLabel(ATopMM, E.HeightMM, FDesign.HeightMM),
+                                  E.WidthMM, E.HeightMM));
 end;
 
 procedure TLabelDesignEditor.MoveSelectedBy(const ADXMM, ADYMM: Double);
@@ -280,6 +327,78 @@ begin
   E := Selected;
   if E <> nil then
     MoveSelectedTo(E.LeftMM + ADXMM, E.TopMM + ADYMM);
+end;
+
+procedure TLabelDesignEditor.ResizeSelected(const AStart: TLabelBounds; AEdges: TLabelEdges;
+  const ADXMM, ADYMM: Double);
+var
+  L, T, R, B: Double;
+begin
+  if Selected = nil then
+    exit;
+  L := AStart.LeftMM;
+  T := AStart.TopMM;
+  R := AStart.RightMM;
+  B := AStart.BottomMM;
+  if leLeft in AEdges then
+    L := Min(Max(L + ADXMM, 0), R - LabelMinElementSizeMM);
+  if leRight in AEdges then
+    R := Max(Min(R + ADXMM, FDesign.WidthMM), L + LabelMinElementSizeMM);
+  if leTop in AEdges then
+    T := Min(Max(T + ADYMM, 0), B - LabelMinElementSizeMM);
+  if leBottom in AEdges then
+    B := Max(Min(B + ADYMM, FDesign.HeightMM), T + LabelMinElementSizeMM);
+  ApplySelectedBounds(LabelBounds(L, T, R - L, B - T));
+end;
+
+procedure TLabelDesignEditor.SetSelectedBounds(const ABounds: TLabelBounds);
+var
+  B: TLabelBounds;
+begin
+  if Selected = nil then
+    exit;
+  B := ABounds;
+  if (B.WidthMM < LabelMinElementSizeMM - FitToleranceMM) or
+     (B.HeightMM < LabelMinElementSizeMM - FitToleranceMM) then
+    raise ELabelDesignError.CreateFmt('A box must be at least %g mm (%s in) wide and high.',
+      [Double(LabelMinElementSizeMM), FormatFloat('0.##', LabelMinElementSizeMM / MMPerInch)]);
+  if (B.WidthMM > FDesign.WidthMM + FitToleranceMM) or
+     (B.HeightMM > FDesign.HeightMM + FitToleranceMM) then
+    raise ELabelDesignError.Create('The box can''t be bigger than the label.');
+  if (B.LeftMM < -FitToleranceMM) or (B.TopMM < -FitToleranceMM) then
+    raise ELabelDesignError.Create(
+      'Left and top are measured from the label''s top-left corner: they can''t be below 0.');
+  if B.RightMM > FDesign.WidthMM + FitToleranceMM then
+    raise ELabelDesignError.Create('The box would go past the right edge of the label.');
+  if B.BottomMM > FDesign.HeightMM + FitToleranceMM then
+    raise ELabelDesignError.Create('The box would go past the bottom of the label.');
+
+  // Within the tolerance: fitted exactly.
+  B.WidthMM := EnsureRange(B.WidthMM, LabelMinElementSizeMM, FDesign.WidthMM);
+  B.HeightMM := EnsureRange(B.HeightMM, LabelMinElementSizeMM, FDesign.HeightMM);
+  B.LeftMM := KeepOnLabel(B.LeftMM, B.WidthMM, FDesign.WidthMM);
+  B.TopMM := KeepOnLabel(B.TopMM, B.HeightMM, FDesign.HeightMM);
+  ApplySelectedBounds(B);
+end;
+
+procedure TLabelDesignEditor.FitSelectedToText(const ATextWidthMM, ATextHeightMM: Double);
+var
+  E: TLabelElement;
+  W, H, L, T: Double;
+begin
+  E := Selected;
+  if E = nil then
+    exit;
+  SizeForText(ATextWidthMM, ATextHeightMM, W, H);
+  case E.Align of
+    ltaCenter: L := E.LeftMM + (E.WidthMM - W) / 2;
+    ltaRight:  L := E.Bounds.RightMM - W;
+  else
+    L := E.LeftMM;
+  end;
+  T := E.TopMM + (E.HeightMM - H) / 2;     // the text is centred up and down
+  ApplySelectedBounds(LabelBounds(KeepOnLabel(L, W, FDesign.WidthMM),
+                                  KeepOnLabel(T, H, FDesign.HeightMM), W, H));
 end;
 
 procedure TLabelDesignEditor.DeleteSelected;

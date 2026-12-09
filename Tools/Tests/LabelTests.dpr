@@ -4,7 +4,7 @@
   (uLabelFields), designs and their JSON (uLabelDesign), the layout
   arithmetic and drawing (uLabelRender), and the designer's units, rulers and
   editor (uLabelUnits, uLabelRuler, uLabelEditor: label setup, then placing,
-  selecting, moving and removing elements). Run after any change to
+  selecting, moving, resizing and removing elements). Run after any change to
   the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
@@ -961,6 +961,329 @@ begin
   end;
 end;
 
+{ ---- designer: resizing and exact boxes (2c) ---- }
+
+procedure BoundsRecord;
+var
+  B: TLabelBounds;
+  E: TLabelElement;
+begin
+  B := LabelBounds(10, 3, 11, 3.6);
+  CheckNum(B.RightMM, 21, 'right edge');
+  CheckNum(B.BottomMM, 6.6, 'bottom edge');
+  E := TLabelElement.Create(lekField);
+  try
+    E.Bounds := B;
+    CheckNum(E.LeftMM, 10, 'bounds set left');
+    CheckNum(E.HeightMM, 3.6, 'bounds set height');
+    E.TopMM := 4;
+    CheckNum(E.Bounds.TopMM, 4, 'bounds read back');
+    CheckNum(E.Bounds.WidthMM, 11, 'bounds read back width');
+  finally
+    E.Free;
+  end;
+end;
+
+procedure Handles;
+const
+  Size = 7;
+var
+  D: TLabelDesign;
+  E, Tiny: TLabelElement;
+  S: TLabelScale;
+  R, HR: TRect;
+  H, Found: TLabelHandle;
+begin
+  D := TLabelDesign.Create;
+  try
+    S := LabelScale(96, 4, Point(34, 34));
+    E := D.AddField(LabelFieldPrice, 10, 3, 11, 4);
+    R := ElementRect(S, E);
+    Check(HandleRect(S, E, lhTopLeft, Size) = Rect(R.Left - Size, R.Top - Size, R.Left, R.Top), 'top-left handle');
+    Check(HandleRect(S, E, lhBottomRight, Size) = Rect(R.Right, R.Bottom, R.Right + Size, R.Bottom + Size),
+          'bottom-right handle');
+    HR := HandleRect(S, E, lhTop, Size);
+    CheckInt(HR.Width, Size, 'side handle width');
+    CheckInt(HR.Bottom, R.Top, 'top handle sits on the box');
+    Check(Abs((HR.Left + HR.Right) div 2 - (R.Left + R.Right) div 2) <= 1, 'top handle centred');
+
+    for H := Low(TLabelHandle) to High(TLabelHandle) do
+      begin
+        HR := HandleRect(S, E, H, Size);
+        Check(not HR.IntersectsWith(R), 'handles leave the box free to grab');
+        Check(HandleAt(S, E, HR.CenterPoint, Size, Found) and (Found = H), 'handle found at its centre');
+      end;
+    Check(not HandleAt(S, E, R.CenterPoint, Size, Found), 'inside the box: no handle');
+    Check(not HandleAt(S, E, Point(R.Right + 50, R.Bottom + 50), Size, Found), 'far away: no handle');
+
+    // A tiny element at 100 %: the side handles overlap the corners, which win.
+    S := LabelScale(96, 1, Point(34, 34));
+    Tiny := D.AddField(LabelFieldKarat, 10, 3, 1, 1);
+    HR := HandleRect(S, Tiny, lhTopLeft, Size);
+    Check(HandleAt(S, Tiny, Point(HR.Right - 1, HR.Bottom - 1), Size, Found) and (Found = lhTopLeft),
+          'tiny element: the corner wins');
+
+    Check(LabelHandleEdges[lhTopLeft] = [leLeft, leTop], 'top-left moves left and top');
+    Check(LabelHandleEdges[lhBottomRight] = [leRight, leBottom], 'bottom-right moves right and bottom');
+    Check(LabelHandleEdges[lhRight] = [leRight], 'right moves right');
+    Check(LabelHandleEdges[lhTop] = [leTop], 'top moves top');
+  finally
+    D.Free;
+  end;
+end;
+
+procedure EditorResize;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E, Other: TLabelElement;
+  Start: TLabelBounds;
+
+  procedure Resize(AEdges: TLabelEdges; const ADX, ADY, AL, AT, AW, AH: Double; const AName: string);
+  begin
+    Ed.ResizeSelected(Start, AEdges, ADX, ADY);
+    CheckNum(E.LeftMM, AL, AName + ': left');
+    CheckNum(E.TopMM, AT, AName + ': top');
+    CheckNum(E.WidthMM, AW, AName + ': width');
+    CheckNum(E.HeightMM, AH, AName + ': height');
+  end;
+
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Ed.ResizeSelected(LabelBounds(0, 0, 5, 5), [leRight], 1, 0);
+    CheckInt(Counter.Count, 0, 'no design: nothing resized');
+
+    Ed.Open(TLabelDesign.Create, 1);               // 55.88 x 12.7
+    Other := Ed.Design.AddField(LabelFieldKarat, 30, 1, 5, 3);
+    E := Ed.Design.AddField(LabelFieldPrice, 10, 3, 10, 4);
+    Ed.Select(1);
+    Start := E.Bounds;
+    Counter.Count := 0;
+
+    Ed.ResizeSelected(Start, [leRight], 0, 0);
+    CheckInt(Counter.Count, 0, 'no movement: no event');
+
+    Resize([leRight], 2, 0, 10, 3, 12, 4, 'wider to the right');
+    Check(Ed.Modified, 'resize: to save');
+    CheckInt(Counter.Count, 1, 'resize: one event');
+    Resize([leRight], 2, 0, 10, 3, 12, 4, 'again from the same start');
+    CheckInt(Counter.Count, 1, 'same result: no event');
+    Resize([leLeft], -2, 0, 8, 3, 12, 4, 'wider to the left');
+    Resize([leLeft, leTop], 1, 1, 11, 4, 9, 3, 'top-left corner inwards');
+    Resize([leRight, leBottom], 1.5, 0.5, 10, 3, 11.5, 4.5, 'bottom-right corner outwards');
+    Resize([leTop], 0, 2, 10, 5, 10, 2, 'top edge down');
+    Resize([leRight], 0, 7, 10, 3, 10, 4, 'the right edge ignores up-down');
+
+    // Stops at the label's edges.
+    Resize([leRight], 100, 0, 10, 3, SampleTagWidthMM - 10, 4, 'right edge stops at the label');
+    Resize([leBottom], 0, 100, 10, 3, 10, SampleTagHeightMM - 3, 'bottom stops at the label');
+    Resize([leLeft], -100, 0, 0, 3, 20, 4, 'left edge stops at 0');
+    Resize([leTop], 0, -100, 10, 0, 10, 7, 'top stops at 0');
+
+    // Stops short of the opposite edge.
+    Resize([leRight], -100, 0, 10, 3, LabelMinElementSizeMM, 4, 'right edge keeps the smallest width');
+    Resize([leLeft], 100, 0, 20 - LabelMinElementSizeMM, 3, LabelMinElementSizeMM, 4,
+           'left edge keeps the smallest width');
+    Resize([leTop], 0, 100, 10, 7 - LabelMinElementSizeMM, 10, LabelMinElementSizeMM,
+           'top keeps the smallest height');
+
+    Check((Other.LeftMM = 30) and (Other.WidthMM = 5), 'other elements stay as they were');
+    CheckInt(Ed.SelectedIndex, 1, 'still selected');
+
+    Ed.Select(-1);
+    Counter.Count := 0;
+    Ed.ResizeSelected(Start, [leRight], 3, 0);
+    CheckInt(Counter.Count, 0, 'nothing selected: nothing resized');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
+procedure EditorTypedBounds;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E: TLabelElement;
+
+  procedure Refused(const AL, AT, AW, AH: Double; const AName: string);
+  var
+    Raised: Boolean;
+    Before: TLabelBounds;
+    Events: Integer;
+  begin
+    Before := E.Bounds;
+    Events := Counter.Count;
+    Raised := False;
+    try
+      Ed.SetSelectedBounds(LabelBounds(AL, AT, AW, AH));
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, AName + ': refused');
+    Check((E.LeftMM = Before.LeftMM) and (E.TopMM = Before.TopMM) and
+          (E.WidthMM = Before.WidthMM) and (E.HeightMM = Before.HeightMM), AName + ': box unchanged');
+    CheckInt(Counter.Count, Events, AName + ': no event');
+  end;
+
+var
+  Msg: string;
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Ed.Open(TLabelDesign.Create, 1);               // 55.88 x 12.7
+    E := Ed.Design.AddField(LabelFieldPrice, 10, 3, 10, 4);
+    Ed.SetSelectedBounds(LabelBounds(1, 1, 1, 1));
+    CheckInt(Counter.Count, 1, 'nothing selected: only the open event');
+
+    Ed.Select(0);
+    Counter.Count := 0;
+    Ed.SetSelectedBounds(LabelBounds(5, 2, 20, 5));
+    Check((E.LeftMM = 5) and (E.TopMM = 2) and (E.WidthMM = 20) and (E.HeightMM = 5), 'typed box');
+    Check(Ed.Modified, 'typed box: to save');
+    CheckInt(Counter.Count, 1, 'typed box: one event');
+    Ed.SetSelectedBounds(LabelBounds(5, 2, 20, 5));
+    CheckInt(Counter.Count, 1, 'same box: no event');
+
+    Refused(5, 2, 0.5, 5, 'too narrow');
+    Refused(5, 2, 20, 0, 'no height');
+    Refused(0, 2, 60, 5, 'wider than the label');
+    Refused(0, 0, 20, 13, 'taller than the label');
+    Refused(-1, 2, 20, 5, 'left below 0');
+    Refused(5, -0.5, 20, 5, 'top below 0');
+    Refused(40, 2, 20, 5, 'past the right edge');
+    Refused(5, 10, 20, 5, 'past the bottom');
+
+    Msg := '';
+    try
+      Ed.SetSelectedBounds(LabelBounds(5, 2, 0.5, 5));
+    except
+      on X: ELabelDesignError do
+        Msg := X.Message;
+    end;
+    Check(Pos('1 mm (0.04 in)', Msg) > 0, 'the smallest size in mm and inches: ' + Msg);
+
+    // A hair past the edge (a rounded inch value) is fitted exactly.
+    Ed.SetSelectedBounds(LabelBounds(35.9, 2, 20, 5));
+    CheckNum(E.LeftMM, SampleTagWidthMM - 20, 'a hair past the right edge: fitted');
+    CheckNum(E.WidthMM, 20, 'a hair past the right edge: width kept');
+    Ed.SetSelectedBounds(LabelBounds(5, 2, 0.98, 5));
+    CheckNum(E.WidthMM, LabelMinElementSizeMM, 'a hair under the smallest width: fitted');
+    // Inches typed to the label's edge: 1.7 in + 0.5 in on a 2.2 in label.
+    Ed.SetSelectedBounds(LabelBounds(UnitToMM(1.7, luInch), 0, UnitToMM(0.5, luInch), UnitToMM(0.5, luInch)));
+    CheckNum(E.Bounds.RightMM, SampleTagWidthMM, 'inches to the edge fit');
+    CheckNum(E.HeightMM, SampleTagHeightMM, 'the label''s full height fits');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
+procedure HandleDrawing;
+const
+  Back = clFuchsia;
+  Size = 7;
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  S: TLabelScale;
+  HR: TRect;
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  try
+    Bmp.PixelFormat := pf24bit;
+    Bmp.SetSize(300, 100);
+    S := LabelScale(96, 2, Point(20, 20));
+    D.AddField(LabelFieldPrice, 5, 3, 20, 5);
+    HR := HandleRect(S, D.Elements[0], lhTopLeft, Size);
+
+    Bmp.Canvas.Brush.Color := Back;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    DrawSelection(Bmp.Canvas, S, D.Elements[0]);
+    CheckInt(Bmp.Canvas.Pixels[HR.Left + 1, HR.Top + 1], Back, 'no handles asked: none drawn');
+
+    DrawSelection(Bmp.Canvas, S, D.Elements[0], Size);
+    CheckInt(Bmp.Canvas.Pixels[HR.Left + 3, HR.Top + 3], clWhite, 'handle filled white');
+    CheckInt(Bmp.Canvas.Pixels[HR.Left, HR.Top + 3], ColorToRGB(clHighlight), 'handle edged in the highlight');
+  finally
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
+// Double-click: the box fits its text again, and the text stays put.
+procedure EditorFit;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E: TLabelElement;
+  D: TLabelDesign;
+
+  procedure Fit(AAlign: TLabelTextAlign; const AL, AT, AW, AH, ATextW, ATextH,
+    AExpL, AExpT, AExpW, AExpH: Double; const AName: string);
+  begin
+    E.Align := AAlign;
+    E.Bounds := LabelBounds(AL, AT, AW, AH);
+    Ed.FitSelectedToText(ATextW, ATextH);
+    CheckNum(E.LeftMM, AExpL, AName + ': left');
+    CheckNum(E.TopMM, AExpT, AName + ': top');
+    CheckNum(E.WidthMM, AExpW, AName + ': width');
+    CheckNum(E.HeightMM, AExpH, AName + ': height');
+  end;
+
+begin
+  D := TLabelDesign.Create;
+  try
+    D.AddField(LabelFieldPrice, 0, 0, 5, 5);
+    CheckText(ElementSampleText(D.Elements[0]), '$1,250', 'a field fits its sample value');
+    CheckText(ElementSampleText(D.AddText('Thank you', 0, 0, 5, 5)), 'Thank you', 'a text fits itself');
+    CheckText(ElementSampleText(D.AddField('NO_SUCH_FIELD', 0, 0, 5, 5)), 'NO_SUCH_FIELD',
+              'an unknown field fits its name');
+  finally
+    D.Free;
+  end;
+
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Ed.FitSelectedToText(10, 3.2);
+    CheckInt(Counter.Count, 0, 'no design: nothing fitted');
+
+    Ed.Open(TLabelDesign.Create, 1);               // 55.88 x 12.7
+    E := Ed.Design.AddField(LabelFieldDescription, 10, 3, 20, 6);
+    Ed.FitSelectedToText(10, 3.2);
+    CheckNum(E.WidthMM, 20, 'nothing selected: nothing fitted');
+    Ed.Select(0);
+    Counter.Count := 0;
+
+    // Text 10 x 3.2 mm: the box is 11 x 3.6, as when a field is added.
+    Fit(ltaLeft,   10, 3, 20, 6, 10, 3.2, 10,   4.2, 11, 3.6, 'left-aligned keeps its left edge');
+    Check(Ed.Modified, 'fit: to save');
+    CheckInt(Counter.Count, 1, 'fit: one event');
+    Ed.FitSelectedToText(10, 3.2);
+    CheckInt(Counter.Count, 1, 'already fitted: no event');
+    Fit(ltaCenter, 10, 3, 20, 6, 10, 3.2, 14.5, 4.2, 11, 3.6, 'centred keeps its centre');
+    Fit(ltaRight,  10, 3, 20, 6, 10, 3.2, 19,   4.2, 11, 3.6, 'right-aligned keeps its right edge');
+    Fit(ltaLeft,   10, 3, 2, 1, 10, 3.2, 10,   1.7, 11, 3.6, 'a box too small grows');
+    Fit(ltaLeft,   50, 3, 5, 3.6, 10, 3.2, SampleTagWidthMM - 11, 3, 11, 3.6,
+        'growing past the right edge: kept on the label');
+    Fit(ltaCenter, 0, 0, 3, 2, 10, 3.2, 0, 0, 11, 3.6, 'growing past the corner: kept on the label');
+    Fit(ltaLeft,   10, 3, 20, 6, 200, 50, 0, 0, SampleTagWidthMM, SampleTagHeightMM,
+        'a text bigger than the label: the whole label');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -987,6 +1310,12 @@ begin
     Measuring;
     EmptyFieldNames;
     SelectionMark;
+    BoundsRecord;
+    Handles;
+    EditorResize;
+    EditorTypedBounds;
+    HandleDrawing;
+    EditorFit;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do

@@ -47,6 +47,20 @@ type
   TLabelElementKind = (lekField, lekText);
   TLabelTextAlign = (ltaLeft, ltaCenter, ltaRight);
 
+  { A box on the label, in millimetres from its top-left corner. }
+  TLabelBounds = record
+    LeftMM: Double;
+    TopMM: Double;
+    WidthMM: Double;
+    HeightMM: Double;
+    function RightMM: Double;
+    function BottomMM: Double;
+  end;
+
+  { The sides of a box (which ones a resize handle moves). }
+  TLabelEdge = (leLeft, leTop, leRight, leBottom);
+  TLabelEdges = set of TLabelEdge;
+
   { One thing printed on the label: an item field or fixed text, in a box.
     The text is one line, centred vertically in the box and cut at its edges. }
   TLabelElement = class
@@ -62,6 +76,8 @@ type
     FFontSize: Double;
     FBold: Boolean;
     FAlign: TLabelTextAlign;
+    function GetBounds: TLabelBounds;
+    procedure SetBounds(const AValue: TLabelBounds);
   public
     constructor Create(AKind: TLabelElementKind);
     procedure Assign(Source: TLabelElement);
@@ -72,6 +88,7 @@ type
     property TopMM: Double read FTopMM write FTopMM;
     property WidthMM: Double read FWidthMM write FWidthMM;
     property HeightMM: Double read FHeightMM write FHeightMM;
+    property Bounds: TLabelBounds read GetBounds write SetBounds;   // the four above together
     property FontName: string read FFontName write FFontName;
     property FontSize: Double read FFontSize write FFontSize; // points
     property Bold: Boolean read FBold write FBold;
@@ -109,6 +126,8 @@ type
     property Elements: TObjectList<TLabelElement> read FElements;
   end;
 
+function LabelBounds(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelBounds;
+
 { A starting design for a barbell tag: price and item number on the left
   wing, karat and weight on the right one. The caller frees the result. }
 function CreateSampleLabelDesign: TLabelDesign;
@@ -129,6 +148,26 @@ uses
 const
   KindNames: array[TLabelElementKind] of string = ('field', 'text');
   AlignNames: array[TLabelTextAlign] of string = ('left', 'center', 'right');
+
+{ TLabelBounds }
+
+function LabelBounds(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelBounds;
+begin
+  Result.LeftMM := ALeftMM;
+  Result.TopMM := ATopMM;
+  Result.WidthMM := AWidthMM;
+  Result.HeightMM := AHeightMM;
+end;
+
+function TLabelBounds.RightMM: Double;
+begin
+  Result := LeftMM + WidthMM;
+end;
+
+function TLabelBounds.BottomMM: Double;
+begin
+  Result := TopMM + HeightMM;
+end;
 
 { TLabelElement }
 
@@ -154,6 +193,19 @@ begin
   FFontSize := Source.FFontSize;
   FBold := Source.FBold;
   FAlign := Source.FAlign;
+end;
+
+function TLabelElement.GetBounds: TLabelBounds;
+begin
+  Result := LabelBounds(FLeftMM, FTopMM, FWidthMM, FHeightMM);
+end;
+
+procedure TLabelElement.SetBounds(const AValue: TLabelBounds);
+begin
+  FLeftMM := AValue.LeftMM;
+  FTopMM := AValue.TopMM;
+  FWidthMM := AValue.WidthMM;
+  FHeightMM := AValue.HeightMM;
 end;
 
 { TLabelDesign }

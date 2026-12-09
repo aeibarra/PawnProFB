@@ -8,6 +8,9 @@
   Step 2b: fields are placed on the label from the list on the left (drag
   one onto the label, or double-click it), selected with a click, moved with
   the mouse or the arrow keys, and removed.
+  Step 2c: the selected element is resized with its handles, and its exact
+  position and size can be typed in the Selected box; a double-click fits
+  its box to its text again.
 
   The screen holds no label logic of its own:
     - uLabelEditor owns the design being edited and makes every change;
@@ -24,6 +27,9 @@ uses
   uLabelEditor;
 
 type
+  // What a mouse drag on the label is doing.
+  TCanvasDrag = (cdNone, cdMove, cdResize);
+
   TfrmLabelDesigner = class(TForm)
     pnTop: TPanel;
     lblDesign: TLabel;
@@ -37,6 +43,7 @@ type
     pnFields: TPanel;
     lblFieldsHint: TLabel;
     lbFields: TListBox;
+    lblCanvasHint: TLabel;
     pnProps: TPanel;
     gbLabel: TGroupBox;
     lblName: TLabel;
@@ -51,7 +58,18 @@ type
     cbUnits: TComboBox;
     gbElement: TGroupBox;
     lblSelected: TLabel;
-    lblSelectedHint: TLabel;
+    lblElemLeft: TLabel;
+    edElemLeft: TEdit;
+    lblElemLeftUnit: TLabel;
+    lblElemTop: TLabel;
+    edElemTop: TEdit;
+    lblElemTopUnit: TLabel;
+    lblElemWidth: TLabel;
+    edElemWidth: TEdit;
+    lblElemWidthUnit: TLabel;
+    lblElemHeight: TLabel;
+    edElemHeight: TEdit;
+    lblElemHeightUnit: TLabel;
     btnRemove: TButton;
     gbItem: TGroupBox;
     lblItem: TLabel;
@@ -73,6 +91,7 @@ type
     procedure btnAddSampleClick(Sender: TObject);
     procedure edNameExit(Sender: TObject);
     procedure edSizeExit(Sender: TObject);
+    procedure edElementExit(Sender: TObject);
     procedure PropertyKeyPress(Sender: TObject; var Key: Char);
     procedure cbUnitsChange(Sender: TObject);
     procedure lbFieldsDblClick(Sender: TObject);
@@ -98,12 +117,12 @@ type
     FItemText: string;         // what the status line says about FValues
     FZoom: Double;
     FUnit: TLabelUnit;
-    // Dragging an element with the mouse.
-    FDragging: Boolean;
-    FDragMoved: Boolean;       // past the few pixels a click may wobble
+    // A mouse drag on the label.
+    FDrag: TCanvasDrag;
+    FDragHandle: TLabelHandle;         // cdResize: the handle held
+    FDragMoved: Boolean;               // past the few pixels a click may wobble
     FDragStart: TPoint;
-    FDragLeftMM: Double;       // where the element was when the drag began
-    FDragTopMM: Double;
+    FDragStartBounds: TLabelBounds;    // the element's box when the drag began
     procedure CMDialogKey(var Message: TCMDialogKey); message CM_DIALOGKEY;
     procedure EditorChanged(Sender: TObject);
     // design list
@@ -115,15 +134,20 @@ type
     // saving
     function SaveDesign: Boolean;
     function ConfirmLeaveDesign: Boolean;
-    // the Label box
+    // typed values
+    function ReadLength(AEdit: TEdit; const ACurrentMM: Double; out AMM: Double): Boolean;
     function ApplyName: Boolean;
     function ApplySize: Boolean;
+    function ApplyElementBounds: Boolean;
     function ApplyPendingEdits: Boolean;
     procedure ShowProperties;
+    procedure ShowSelection;
     // elements
     procedure AddFieldAt(AFieldIndex: Integer; const AXMM, AYMM: Double);
     procedure NudgeSelected(AKey: Word);
-    procedure ShowSelection;
+    procedure FitSelected;
+    procedure StartDrag(ADrag: TCanvasDrag; X, Y: Integer);
+    procedure UpdateCanvasCursor(const AScale: TLabelScale; X, Y: Integer);
     function CanvasHasFocus: Boolean;
     procedure FocusCanvas;
     function HitToleranceMM(const AScale: TLabelScale): Double;
@@ -158,6 +182,11 @@ const
   CanvasGapAt96 = 14;                           // grey space around the label
   HitToleranceAt96 = 3;                         // a click this close to an element hits it
   DragStartAt96 = 3;                            // the mouse must move this far to drag
+  HandleSizeAt96 = 7;                           // resize handles
+
+  HandleCursors: array[TLabelHandle] of TCursor = (
+    crSizeNWSE, crSizeNESW, crSizeNWSE, crSizeNESW,   // corners
+    crSizeNS, crSizeWE, crSizeNS, crSizeWE);         // sides
 
   ZoomFactors: array[0..3] of Double = (1, 2, 4, 8);
   DefaultZoomIndex = 2;                         // 400 %: tags are tiny
@@ -427,11 +456,22 @@ begin
   end;
 end;
 
-{ ---- the Label box ---- }
+{ ---- typed values ---- }
 
 { Typed values reach the design when their box is left or Enter is pressed,
-  and before any save. A bad value is refused with a message and the box goes
-  back to the design's value. }
+  and before any save. A bad value is refused with a message and the boxes go
+  back to the design's values. }
+
+{ A length typed in a box. An untouched box keeps the design's exact value:
+  re-reading the rounded text would change it by a hair and mark the design
+  changed. }
+function TfrmLabelDesigner.ReadLength(AEdit: TEdit; const ACurrentMM: Double;
+  out AMM: Double): Boolean;
+begin
+  AMM := ACurrentMM;
+  Result := (AEdit.Text = FormatLength(ACurrentMM, FUnit)) or
+            TryParseLength(AEdit.Text, FUnit, AMM);
+end;
 
 function TfrmLabelDesigner.ApplyName: Boolean;
 begin
@@ -448,16 +488,6 @@ begin
 end;
 
 function TfrmLabelDesigner.ApplySize: Boolean;
-
-  // An untouched box keeps the design's exact value: re-reading the rounded
-  // text would change the size by a hair and mark the design changed.
-  function ReadLength(AEdit: TEdit; const ACurrentMM: Double; out AMM: Double): Boolean;
-  begin
-    AMM := ACurrentMM;
-    Result := (AEdit.Text = FormatLength(ACurrentMM, FUnit)) or
-              TryParseLength(AEdit.Text, FUnit, AMM);
-  end;
-
 var
   W, H: Double;
 begin
@@ -485,9 +515,49 @@ begin
   end;
 end;
 
+{ The Selected box: the element's position and size. Untouched boxes are
+  not checked at all: an element left partly off the label (the label was
+  made smaller) must not block saving or switching designs. }
+function TfrmLabelDesigner.ApplyElementBounds: Boolean;
+var
+  Elem: TLabelElement;
+  B: TLabelBounds;
+begin
+  Result := True;
+  Elem := FEditor.Selected;
+  if Elem = nil then
+    exit;
+  if (edElemLeft.Text = FormatLength(Elem.LeftMM, FUnit)) and
+     (edElemTop.Text = FormatLength(Elem.TopMM, FUnit)) and
+     (edElemWidth.Text = FormatLength(Elem.WidthMM, FUnit)) and
+     (edElemHeight.Text = FormatLength(Elem.HeightMM, FUnit)) then
+    exit;
+  if not ReadLength(edElemLeft, Elem.LeftMM, B.LeftMM) or
+     not ReadLength(edElemTop, Elem.TopMM, B.TopMM) or
+     not ReadLength(edElemWidth, Elem.WidthMM, B.WidthMM) or
+     not ReadLength(edElemHeight, Elem.HeightMM, B.HeightMM) then
+    begin
+      PawnWarn(Format('Type the position and size as numbers of %s, for example %s.',
+                      [LabelUnitAbbr[FUnit], FormatLength(SampleTagHeightMM, FUnit)]),
+               DialogTitle, Self);
+      ShowSelection;
+      exit(False);
+    end;
+  try
+    FEditor.SetSelectedBounds(B);
+  except
+    on E: ELabelDesignError do
+      begin
+        PawnWarn(E.Message, DialogTitle, Self);
+        ShowSelection;
+        Result := False;
+      end;
+  end;
+end;
+
 function TfrmLabelDesigner.ApplyPendingEdits: Boolean;
 begin
-  Result := ApplyName and ApplySize;
+  Result := ApplyName and ApplySize and ApplyElementBounds;
 end;
 
 procedure TfrmLabelDesigner.edNameExit(Sender: TObject);
@@ -502,7 +572,13 @@ begin
     ApplySize;
 end;
 
-// Enter in the name or size boxes applies the value.
+procedure TfrmLabelDesigner.edElementExit(Sender: TObject);
+begin
+  if FEditor <> nil then
+    ApplyElementBounds;
+end;
+
+// Enter in a typed box applies the value.
 procedure TfrmLabelDesigner.PropertyKeyPress(Sender: TObject; var Key: Char);
 begin
   if Key <> #13 then
@@ -510,8 +586,10 @@ begin
   Key := #0;
   if Sender = edName then
     ApplyName
+  else if (Sender = edWidth) or (Sender = edHeight) then
+    ApplySize
   else
-    ApplySize;
+    ApplyElementBounds;
   (Sender as TEdit).SelectAll;
 end;
 
@@ -522,12 +600,14 @@ begin
   FUnit := TLabelUnit(cbUnits.ItemIndex);
   DM.RegIniFile.WriteString(IniSection, IniKeyUnits, LabelUnitAbbr[FUnit]);
   ShowProperties;
+  ShowSelection;
   UpdateCanvas;
 end;
 
 procedure TfrmLabelDesigner.ShowProperties;
 var
   Has: Boolean;
+  UnitLabel: TLabel;
 begin
   Has := FEditor.HasDesign;
   edName.Enabled := Has;
@@ -545,8 +625,34 @@ begin
       edWidth.Text := '';
       edHeight.Text := '';
     end;
-  lblWidthUnit.Caption := LabelUnitAbbr[FUnit];
-  lblHeightUnit.Caption := LabelUnitAbbr[FUnit];
+  for UnitLabel in [lblWidthUnit, lblHeightUnit, lblElemLeftUnit, lblElemTopUnit,
+                    lblElemWidthUnit, lblElemHeightUnit] do
+    UnitLabel.Caption := LabelUnitAbbr[FUnit];
+end;
+
+procedure TfrmLabelDesigner.ShowSelection;
+var
+  Elem: TLabelElement;
+  Edit: TEdit;
+begin
+  Elem := FEditor.Selected;
+  for Edit in [edElemLeft, edElemTop, edElemWidth, edElemHeight] do
+    Edit.Enabled := Elem <> nil;
+  btnRemove.Enabled := Elem <> nil;
+  if Elem = nil then
+    begin
+      lblSelected.Caption := 'Nothing selected';
+      for Edit in [edElemLeft, edElemTop, edElemWidth, edElemHeight] do
+        Edit.Text := '';
+    end
+  else
+    begin
+      lblSelected.Caption := ElementCaption(Elem);
+      edElemLeft.Text := FormatLength(Elem.LeftMM, FUnit);
+      edElemTop.Text := FormatLength(Elem.TopMM, FUnit);
+      edElemWidth.Text := FormatLength(Elem.WidthMM, FUnit);
+      edElemHeight.Text := FormatLength(Elem.HeightMM, FUnit);
+    end;
 end;
 
 { ---- elements ---- }
@@ -599,60 +705,113 @@ begin
   Result := ScreenPx(HitToleranceAt96) / AScale.PixelsPerMM;
 end;
 
-// A click selects the element under the mouse (or nothing) and may start
-// dragging it.
+procedure TfrmLabelDesigner.StartDrag(ADrag: TCanvasDrag; X, Y: Integer);
+begin
+  FDrag := ADrag;
+  FDragMoved := False;
+  FDragStart := Point(X, Y);
+  FDragStartBounds := FEditor.Selected.Bounds;
+end;
+
+{ A click on a handle of the selected element starts resizing it; anywhere
+  else it selects the element under the mouse (or nothing) and may start
+  moving it. A double-click on an element or its handles fits its box to its
+  text (the first click has already selected it). }
 procedure TfrmLabelDesigner.pbLabelMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
   Scale: TLabelScale;
+  Handle: TLabelHandle;
+  OnHandle: Boolean;
 begin
   FocusCanvas;
-  FDragging := False;
+  FDrag := cdNone;
   if (Button <> mbLeft) or not FEditor.HasDesign then
     exit;
   Scale := CanvasScale;
-  FEditor.Select(FEditor.ElementAt(Scale.ToMMX(X), Scale.ToMMY(Y), HitToleranceMM(Scale)));
+  OnHandle := (FEditor.Selected <> nil) and
+              HandleAt(Scale, FEditor.Selected, Point(X, Y), ScreenPx(HandleSizeAt96), Handle);
+  if not OnHandle then
+    FEditor.Select(FEditor.ElementAt(Scale.ToMMX(X), Scale.ToMMY(Y), HitToleranceMM(Scale)));
   if FEditor.Selected = nil then
     exit;
-  FDragging := True;
-  FDragMoved := False;
-  FDragStart := Point(X, Y);
-  FDragLeftMM := FEditor.Selected.LeftMM;
-  FDragTopMM := FEditor.Selected.TopMM;
+
+  if ssDouble in Shift then
+    FitSelected
+  else if OnHandle then
+    begin
+      FDragHandle := Handle;
+      StartDrag(cdResize, X, Y);
+    end
+  else
+    StartDrag(cdMove, X, Y);
 end;
 
-{ Dragging moves the element by whole grid steps from where it was, so a
-  click that wobbles a pixel, or a drag back to the start, changes nothing. }
+// The box fits the element's sample text in its own font, as when it was added.
+procedure TfrmLabelDesigner.FitSelected;
+var
+  Elem: TLabelElement;
+  TextW, TextH: Double;
+begin
+  Elem := FEditor.Selected;
+  if Elem = nil then
+    exit;
+  MeasureLabelText(Elem.FontName, Elem.FontSize, Elem.Bold, ElementSampleText(Elem), TextW, TextH);
+  FEditor.FitSelectedToText(TextW, TextH);
+end;
+
+{ A drag moves the element, or the sides its handle holds, by whole grid
+  steps from where they were, so a click that wobbles a pixel, or a drag back
+  to the start, changes nothing. }
 procedure TfrmLabelDesigner.pbLabelMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
 var
   Scale: TLabelScale;
+  DX, DY: Double;
 begin
   // The button was let go where we didn't see it (a message box, say).
-  if FDragging and not (ssLeft in Shift) then
-    FDragging := False;
+  if (FDrag <> cdNone) and not (ssLeft in Shift) then
+    FDrag := cdNone;
 
   Scale := CanvasScale;
-  if FDragging then
+  if FDrag = cdNone then
     begin
-      if not FDragMoved and (Abs(X - FDragStart.X) < ScreenPx(DragStartAt96)) and
-         (Abs(Y - FDragStart.Y) < ScreenPx(DragStartAt96)) then
-        exit;
-      FDragMoved := True;
-      FEditor.MoveSelectedTo(FDragLeftMM + SnapToGrid((X - FDragStart.X) / Scale.PixelsPerMM),
-                             FDragTopMM + SnapToGrid((Y - FDragStart.Y) / Scale.PixelsPerMM));
-    end
-  else if FEditor.HasDesign and
-          (FEditor.ElementAt(Scale.ToMMX(X), Scale.ToMMY(Y), HitToleranceMM(Scale)) >= 0) then
-    pbLabel.Cursor := crSizeAll
+      UpdateCanvasCursor(Scale, X, Y);
+      exit;
+    end;
+
+  if not FDragMoved and (Abs(X - FDragStart.X) < ScreenPx(DragStartAt96)) and
+     (Abs(Y - FDragStart.Y) < ScreenPx(DragStartAt96)) then
+    exit;
+  FDragMoved := True;
+  DX := SnapToGrid((X - FDragStart.X) / Scale.PixelsPerMM);
+  DY := SnapToGrid((Y - FDragStart.Y) / Scale.PixelsPerMM);
+  if FDrag = cdMove then
+    FEditor.MoveSelectedTo(FDragStartBounds.LeftMM + DX, FDragStartBounds.TopMM + DY)
   else
-    pbLabel.Cursor := crDefault;
+    FEditor.ResizeSelected(FDragStartBounds, LabelHandleEdges[FDragHandle], DX, DY);
 end;
 
 procedure TfrmLabelDesigner.pbLabelMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
   if Button = mbLeft then
-    FDragging := False;
+    FDrag := cdNone;
+end;
+
+// The cursor tells what a drag from here would do.
+procedure TfrmLabelDesigner.UpdateCanvasCursor(const AScale: TLabelScale; X, Y: Integer);
+var
+  Handle: TLabelHandle;
+begin
+  if not FEditor.HasDesign then
+    pbLabel.Cursor := crDefault
+  else if (FEditor.Selected <> nil) and
+          HandleAt(AScale, FEditor.Selected, Point(X, Y), ScreenPx(HandleSizeAt96), Handle) then
+    pbLabel.Cursor := HandleCursors[Handle]
+  else if FEditor.ElementAt(AScale.ToMMX(X), AScale.ToMMY(Y), HitToleranceMM(AScale)) >= 0 then
+    pbLabel.Cursor := crSizeAll
+  else
+    pbLabel.Cursor := crDefault;
 end;
 
 procedure TfrmLabelDesigner.NudgeSelected(AKey: Word);
@@ -708,24 +867,6 @@ procedure TfrmLabelDesigner.FocusCanvas;
 begin
   if not CanvasHasFocus and sbCanvas.CanFocus then
     sbCanvas.SetFocus;
-end;
-
-procedure TfrmLabelDesigner.ShowSelection;
-var
-  E: TLabelElement;
-begin
-  E := FEditor.Selected;
-  if E = nil then
-    begin
-      lblSelected.Caption := 'Nothing selected';
-      lblSelectedHint.Caption := 'Click a field on the label to select it.';
-    end
-  else
-    begin
-      lblSelected.Caption := ElementCaption(E);
-      lblSelectedHint.Caption := 'Drag it, or use the arrow keys (with Shift: 1 mm).';
-    end;
-  btnRemove.Enabled := E <> nil;
 end;
 
 { ---- item ---- }
@@ -858,7 +999,7 @@ begin
   DrawLabel(pbLabel.Canvas, FEditor.Design, FValues, Scale,
             [ldoLabelOutline, ldoElementFrames, ldoEmptyFieldNames]);
   if FEditor.Selected <> nil then
-    DrawSelection(pbLabel.Canvas, Scale, FEditor.Selected);
+    DrawSelection(pbLabel.Canvas, Scale, FEditor.Selected, ScreenPx(HandleSizeAt96));
 end;
 
 end.

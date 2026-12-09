@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c in progress.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test is next.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Today the stores design and print their tags in separate label software, either 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a, 2b done 2026-12-09 |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a, 2b, 2c done 2026-12-09 |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -221,6 +221,47 @@ Decisions made while building:
 10. Save, close, reopen → the fields are where they were left.
 11. Zoom 800 %, scroll right, move an element → the canvas doesn't jump.
 12. Make the label narrower so a field is partly off → it is cut at the edge; press an arrow key on it → it comes fully back on the label.
+
+### 2c built (2026-12-09, tested by the user the same day)
+
+- **Resize handles** on the selected element: four corners and the middle of each side. Drag a handle to move those sides.
+- **The Selected box** now has **Left**, **Top**, **Width** and **Height** (in the chosen units), applied like the label's own size: on leaving the box, on Enter, and before any save.
+- The keyboard and mouse hints moved to the bottom of the field list.
+- Code:
+  - `TLabelBounds` and `TLabelEdges` in `uLabelDesign`, and `TLabelElement.Bounds`.
+  - In `TLabelDesignEditor`: `ResizeSelected` (mouse) and `SetSelectedBounds` (typed).
+  - In `uLabelRender`: `TLabelHandle`, `LabelHandleEdges`, `HandleRect`, `HandleAt`, and handles in `DrawSelection`.
+- `RunLabelTests.ps1`: 1412 checks pass.
+
+Decisions made while building:
+
+- **Handles sit just outside the box**, so the whole box can still be grabbed to move it, however small it is at 100 %. Where handles overlap on a tiny box, the corners win.
+- **A drag on a handle** moves its sides in 0.1 mm steps from where they were, and starts after 3 pixels, like moving. A side stops at the label's edge, and 1 mm short of the opposite side.
+- **Typed values that don't fit are refused, with the reason:**
+  - smaller than 1 mm;
+  - bigger than the label;
+  - left or top below 0;
+  - past the right edge or the bottom.
+  
+  The box goes back to the element's values. Typed values are never quietly moved or shrunk, except by a hair: a box that misses by less than 0.03 mm (the rounding of an inch value shown to 0.001 in) is fitted exactly.
+- **Untouched boxes are never checked.** An element left partly off the label (the label was made smaller) doesn't block saving or switching designs; it is refused only when someone types a new value for it.
+- The cursor shows what a drag would do: arrows on a handle, a four-way arrow on an element.
+- **Double-click fits the box to its text** (the user's request after testing 2c): on the element or on its handles, like double-clicking a column edge in Excel. The size follows the rule for a new field: the field's sample value (a text element's own text) in the element's own font, plus 1 mm across and 0.4 mm down. **The text stays where it is**: the box keeps its left edge, centre or right edge as the text is aligned, and its middle up and down, so only the box changes. It stays on the label. `TLabelDesignEditor.FitSelectedToText`, `ElementSampleText` in `uLabelRender`.
+
+### 2c tests
+
+1. Select a field → eight small white squares around it, and its Left, Top, Width and Height in the Selected box (in the chosen units).
+2. Drag the right-hand handle → the box gets wider in small steps; the text stays put. The Width box changes while dragging. Drag it past the label's edge → it stops at the edge.
+3. Drag the top-left corner inwards → it shrinks from that corner; keep going → it stops at about 1 mm.
+4. Over a handle the cursor is a two-way arrow; over a field, a four-way arrow.
+5. Zoom 100 % and select the smallest field → it can still be grabbed and moved by its middle.
+6. Type Left 0.1, Top 0.05 (inches) + Enter → it jumps there. Type Width 3 → "The box can't be bigger than the label." and the boxes go back. Type Left 2 → "would go past the right edge". Type Width 0.01 → "at least 1 mm (0.04 in)". Type `abc` → "Type the position and size as numbers of in ...".
+7. Switch Units to Millimeters → the four boxes show millimetres too.
+8. Type a new Width and click on the label (or press Save) → the value is applied first.
+9. Make the label narrower so a field is partly off, select it, then tab through its boxes without typing and press Save → it saves, no message.
+10. Save, close, reopen → the sizes are kept.
+11. Make a field much wider and taller with its handles, then double-click it → the box hugs its text again and the text doesn't move. Same with a double-click on one of its handles.
+12. Double-click a centred field of the sample design after widening it from the right → it shrinks evenly round the text. Double-click a field at the label's right edge that is too narrow → it grows but stays on the label.
 
 **Early print test** after 2c: print a design to the Epson TM-T20IV or to "Microsoft Print to PDF" at the label's size. That catches size and position problems early. The 80 mm receipts once printed about 7 mm off-centre through a driver, cause never proven.
 

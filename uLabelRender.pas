@@ -8,7 +8,8 @@
 
   Two halves:
     - Layout: TLabelScale, LabelRect, ElementRect, ElementText,
-      FontHeightPixels. Plain arithmetic, checked by the console tests.
+      FontHeightPixels, and the designer's resize handles (HandleRect,
+      HandleAt). Plain arithmetic, checked by the console tests.
     - Painting: DrawLabel, and for the designer DrawSelection and
       MeasureLabelText. GDI calls on a TCanvas.
 
@@ -50,8 +51,35 @@ function ElementRect(const AScale: TLabelScale; AElement: TLabelElement): TRect;
 { What an element shows: the item's value of its field, or its fixed text. }
 function ElementText(AElement: TLabelElement; AValues: TLabelValues): string;
 
+{ What the designer fits an element's box to: a field's sample value (the
+  name, for an unknown field), or a text's own text. }
+function ElementSampleText(AElement: TLabelElement): string;
+
 { A font size in points as a character height in the surface's pixels. }
 function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Integer;
+
+type
+  { The designer's resize handles on the selected element: four corners,
+    then the middle of each side. }
+  TLabelHandle = (lhTopLeft, lhTopRight, lhBottomRight, lhBottomLeft,
+                  lhTop, lhRight, lhBottom, lhLeft);
+
+const
+  // The sides of the box each handle moves.
+  LabelHandleEdges: array[TLabelHandle] of TLabelEdges = (
+    [leLeft, leTop], [leRight, leTop], [leRight, leBottom], [leLeft, leBottom],
+    [leTop], [leRight], [leBottom], [leLeft]);
+
+{ A handle's square, ASizePx across, just outside the element's box at its
+  corner or the middle of its side. Outside, so the whole box is left free to
+  grab and move, however small it is. }
+function HandleRect(const AScale: TLabelScale; AElement: TLabelElement;
+  AHandle: TLabelHandle; ASizePx: Integer): TRect;
+
+{ The handle under APoint, give or take a pixel; corners win where handles
+  overlap. False when there is none. }
+function HandleAt(const AScale: TLabelScale; AElement: TLabelElement; const APoint: TPoint;
+  ASizePx: Integer; out AHandle: TLabelHandle): Boolean;
 
 type
   TLabelDrawOption = (
@@ -67,8 +95,10 @@ procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValu
   const AScale: TLabelScale; AOptions: TLabelDrawOptions);
 
 { The designer's mark on the selected element: a solid frame just outside
-  its box, drawn over the label's edge if need be. Never printed. }
-procedure DrawSelection(ACanvas: TCanvas; const AScale: TLabelScale; AElement: TLabelElement);
+  its box and, when AHandleSizePx > 0, its resize handles; drawn over the
+  label's edge if need be. Never printed. }
+procedure DrawSelection(ACanvas: TCanvas; const AScale: TLabelScale; AElement: TLabelElement;
+  AHandleSizePx: Integer = 0);
 
 { How much room AText takes in this font, in millimetres: its width, and the
   height of a line. Used to size a new element to its text. }
@@ -152,9 +182,63 @@ begin
   end;
 end;
 
+function ElementSampleText(AElement: TLabelElement): string;
+var
+  Info: TLabelFieldInfo;
+begin
+  if AElement.Kind = lekText then
+    Result := AElement.Text
+  else if FindLabelField(AElement.FieldId, Info) then
+    Result := Info.Sample
+  else
+    Result := LabelFieldCaption(AElement.FieldId);
+end;
+
 function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Integer;
 begin
   Result := Max(1, Round(ASizePt * AScale.Dpi * AScale.Zoom / PointsPerInch));
+end;
+
+function HandleRect(const AScale: TLabelScale; AElement: TLabelElement;
+  AHandle: TLabelHandle; ASizePx: Integer): TRect;
+var
+  R: TRect;
+  MidX, MidY, Half: Integer;
+begin
+  R := ElementRect(AScale, AElement);
+  MidX := (R.Left + R.Right) div 2;
+  MidY := (R.Top + R.Bottom) div 2;
+  Half := ASizePx div 2;
+  case AHandle of
+    lhTopLeft:     Result := Rect(R.Left - ASizePx, R.Top - ASizePx, R.Left, R.Top);
+    lhTopRight:    Result := Rect(R.Right, R.Top - ASizePx, R.Right + ASizePx, R.Top);
+    lhBottomRight: Result := Rect(R.Right, R.Bottom, R.Right + ASizePx, R.Bottom + ASizePx);
+    lhBottomLeft:  Result := Rect(R.Left - ASizePx, R.Bottom, R.Left, R.Bottom + ASizePx);
+    lhTop:         Result := Rect(MidX - Half, R.Top - ASizePx, MidX - Half + ASizePx, R.Top);
+    lhRight:       Result := Rect(R.Right, MidY - Half, R.Right + ASizePx, MidY - Half + ASizePx);
+    lhBottom:      Result := Rect(MidX - Half, R.Bottom, MidX - Half + ASizePx, R.Bottom + ASizePx);
+    lhLeft:        Result := Rect(R.Left - ASizePx, MidY - Half, R.Left, MidY - Half + ASizePx);
+  end;
+end;
+
+function HandleAt(const AScale: TLabelScale; AElement: TLabelElement; const APoint: TPoint;
+  ASizePx: Integer; out AHandle: TLabelHandle): Boolean;
+var
+  H: TLabelHandle;
+  R: TRect;
+begin
+  // In declaration order: the corners first.
+  for H := Low(TLabelHandle) to High(TLabelHandle) do
+    begin
+      R := HandleRect(AScale, AElement, H, ASizePx);
+      InflateRect(R, 1, 1);
+      if R.Contains(APoint) then
+        begin
+          AHandle := H;
+          exit(True);
+        end;
+    end;
+  Result := False;
 end;
 
 { Painting }
@@ -247,9 +331,11 @@ begin
     end;
 end;
 
-procedure DrawSelection(ACanvas: TCanvas; const AScale: TLabelScale; AElement: TLabelElement);
+procedure DrawSelection(ACanvas: TCanvas; const AScale: TLabelScale; AElement: TLabelElement;
+  AHandleSizePx: Integer);
 var
   R: TRect;
+  H: TLabelHandle;
 begin
   R := ElementRect(AScale, AElement);
   ACanvas.Pen.Color := clHighlight;
@@ -261,6 +347,14 @@ begin
   ACanvas.Rectangle(R);
   InflateRect(R, 1, 1);
   ACanvas.Rectangle(R);
+
+  if AHandleSizePx > 0 then
+    begin
+      ACanvas.Brush.Style := bsSolid;
+      ACanvas.Brush.Color := clWhite;
+      for H := Low(TLabelHandle) to High(TLabelHandle) do
+        ACanvas.Rectangle(HandleRect(AScale, AElement, H, AHandleSizePx));
+    end;
 end;
 
 procedure MeasureLabelText(const AFontName: string; const AFontSize: Double; ABold: Boolean;
