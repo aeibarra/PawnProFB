@@ -126,6 +126,9 @@ uses
   uLabelRender in 'uLabelRender.pas',
   uLabelItemData in 'uLabelItemData.pas',
   uLabelDesignStore in 'uLabelDesignStore.pas',
+  uLabelUnits in 'uLabelUnits.pas',
+  uLabelRuler in 'uLabelRuler.pas',
+  uLabelEditor in 'uLabelEditor.pas',
   LabelDesigner in 'LabelDesigner.pas' {frmLabelDesigner};
 
 {$R *.RES}

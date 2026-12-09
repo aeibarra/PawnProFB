@@ -22,6 +22,10 @@ function PawnError(const Msg: string; Title: string = 'PawnPro'; const Parent: T
 
 function PawnConfirm(const Msg: string; Title: string = 'Confirm'; const Parent: TWinControl = nil): Boolean;
 
+// Yes / No / Cancel, for "Save the changes?": returns mrYes, mrNo or mrCancel
+// (closing the dialog is Cancel). Yes is the default button.
+function PawnYesNoCancel(const Msg: string; Title: string = 'PawnPro'; const Parent: TWinControl = nil): Integer;
+
 function PawnPrompt(const Prompt, Title: string; var Value: string; const Parent: TWinControl = nil): Boolean;
 
 // Command-link style choice for Layaway close
@@ -140,6 +144,25 @@ begin
     Dlg.DefaultButton := tcbNo;
     Dlg.Execute;
     Result := Dlg.ModalResult = mrYes;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+function PawnYesNoCancel(const Msg: string; Title: string; const Parent: TWinControl): Integer;
+var
+  Dlg: TTaskDialog;
+begin
+  Dlg := TTaskDialog.Create(ResolveOwner(Parent));
+  try
+    ConfigureStdTaskDialog(Dlg, Title, Msg, pdkConfirm);
+    Dlg.CommonButtons := [tcbYes, tcbNo, tcbCancel];
+    Dlg.DefaultButton := tcbYes;
+    Dlg.Flags := Dlg.Flags + [tfAllowDialogCancellation];
+    if Dlg.Execute and (Dlg.ModalResult in [mrYes, mrNo]) then
+      Result := Dlg.ModalResult
+    else
+      Result := mrCancel;
   finally
     Dlg.Free;
   end;

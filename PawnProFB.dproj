@@ -443,6 +443,9 @@ $(PreBuildEvent)]]></PreBuildEvent>
         <DCCReference Include="uLabelRender.pas"/>
         <DCCReference Include="uLabelItemData.pas"/>
         <DCCReference Include="uLabelDesignStore.pas"/>
+        <DCCReference Include="uLabelUnits.pas"/>
+        <DCCReference Include="uLabelRuler.pas"/>
+        <DCCReference Include="uLabelEditor.pas"/>
         <DCCReference Include="LabelDesigner.pas">
             <Form>frmLabelDesigner</Form>
             <FormType>dfm</FormType>

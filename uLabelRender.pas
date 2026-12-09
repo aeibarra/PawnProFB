@@ -63,10 +63,9 @@ procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValu
 implementation
 
 uses
-  System.Math, System.SysUtils;
+  System.Math, System.SysUtils, uLabelUnits;
 
 const
-  MMPerInch = 25.4;
   PointsPerInch = 72;
 
 { TLabelScale }

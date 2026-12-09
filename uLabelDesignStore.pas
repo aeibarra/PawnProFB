@@ -40,6 +40,8 @@ type
       0, and returns its number. Raises ELabelDesignError when the name is
       blank, too long or already used by another design. }
     function Save(ADesign: TLabelDesign; ADesignNo: Integer): Integer;
+    { Deletes the design. Nothing happens when it is already gone. }
+    procedure Delete(ADesignNo: Integer);
   end;
 
 implementation
@@ -164,6 +166,19 @@ begin
     Result := FindByName(Name)
   else
     Result := ADesignNo;
+end;
+
+procedure TLabelDesignStore.Delete(ADesignNo: Integer);
+var
+  Q: TFDQuery;
+begin
+  Q := NewQuery('DELETE FROM LABEL_DESIGNS WHERE DESIGN_NO = :D');
+  try
+    Q.ParamByName('D').AsInteger := ADesignNo;
+    Q.ExecSQL;
+  finally
+    Q.Free;
+  end;
 end;
 
 end.

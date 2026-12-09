@@ -1,9 +1,10 @@
 ﻿program LabelTests;
 
-{ Price tags, step 1 (Docs/PriceTags_Plan.md): the field list and value
-  formatting (uLabelFields), designs and their JSON (uLabelDesign), and the
-  layout arithmetic and drawing (uLabelRender). Run after any change to the
-  uLabel* units:
+{ Price tags (Docs/PriceTags_Plan.md): the field list and value formatting
+  (uLabelFields), designs and their JSON (uLabelDesign), the layout
+  arithmetic and drawing (uLabelRender), and the designer's units, rulers and
+  editor (uLabelUnits, uLabelRuler, uLabelEditor). Run after any change to
+  the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
 
@@ -16,7 +17,10 @@ uses
   Vcl.Graphics,
   uLabelFields in '..\..\uLabelFields.pas',
   uLabelDesign in '..\..\uLabelDesign.pas',
-  uLabelRender in '..\..\uLabelRender.pas';
+  uLabelRender in '..\..\uLabelRender.pas',
+  uLabelUnits in '..\..\uLabelUnits.pas',
+  uLabelRuler in '..\..\uLabelRuler.pas',
+  uLabelEditor in '..\..\uLabelEditor.pas';
 
 var
   Checks: Integer;
@@ -36,6 +40,11 @@ end;
 procedure CheckInt(Actual, Expected: Integer; const Name: string);
 begin
   Check(Actual = Expected, Format('%s: got %d, expected %d', [Name, Actual, Expected]));
+end;
+
+procedure CheckNum(const Actual, Expected: Double; const Name: string);
+begin
+  Check(SameValue(Actual, Expected, 1E-9), Format('%s: got %g, expected %g', [Name, Actual, Expected]));
 end;
 
 { ---- fields and formatting ---- }
@@ -364,6 +373,308 @@ begin
   end;
 end;
 
+{ ---- designer: units ---- }
+
+procedure Units;
+
+  procedure Parses(const AText: string; AUnit: TLabelUnit; const AExpectedMM: Double);
+  var
+    MM: Double;
+  begin
+    Check(TryParseLength(AText, AUnit, MM), Format('"%s" is a length', [AText]));
+    CheckNum(MM, AExpectedMM, Format('"%s" in %s', [AText, LabelUnitAbbr[AUnit]]));
+  end;
+
+  procedure Refuses(const AText: string);
+  var
+    MM: Double;
+  begin
+    Check(not TryParseLength(AText, luInch, MM), Format('"%s" is not a length', [AText]));
+  end;
+
+var
+  MM: Double;
+begin
+  CheckNum(MMToUnit(25.4, luInch), 1, 'an inch');
+  CheckNum(UnitToMM(2.2, luInch), 55.88, '2.2 in');
+  CheckNum(MMToUnit(12.7, luMM), 12.7, 'mm stay mm');
+  CheckNum(UnitToMM(12.7, luMM), 12.7, 'mm stay mm back');
+
+  CheckText(FormatLength(SampleTagWidthMM, luInch), '2.2', 'sample width in inches');
+  CheckText(FormatLength(SampleTagHeightMM, luInch), '0.5', 'sample height in inches');
+  CheckText(FormatLength(SampleTagWidthMM, luMM), '55.88', 'sample width in mm');
+  CheckText(FormatLength(50, luMM), '50', 'whole mm');
+  CheckText(FormatLength(1, luInch), '0.039', 'inches to 3 decimals');
+  CheckText(FormatLength(12.345, luMM), '12.35', 'mm to 2 decimals');
+
+  Parses('2.2', luInch, 55.88);
+  Parses('2,2', luInch, 55.88);
+  Parses(' 0.5 ', luInch, 12.7);
+  Parses('56', luMM, 56);
+  Parses('56 mm', luInch, 56);
+  Parses('56MM', luInch, 56);
+  Parses('2.2 in', luMM, 55.88);
+  Parses('2.2IN', luMM, 55.88);
+  Parses('2.2"', luMM, 55.88);
+  Parses('2.2 "', luMM, 55.88);
+  Parses('0', luMM, 0);
+  Refuses('');
+  Refuses('   ');
+  Refuses('abc');
+  Refuses('mm');
+  Refuses('-1');
+  Refuses('1.2.3');
+  Refuses('2 cm');
+
+  // What the edit box shows reads back as the same length, to its rounding.
+  Check(TryParseLength(FormatLength(SampleTagWidthMM, luInch), luInch, MM) and
+        SameValue(MM, SampleTagWidthMM, 0.001), 'inch text reads back');
+  Check(TryParseLength(FormatLength(SampleTagWidthMM, luMM), luMM, MM) and
+        SameValue(MM, SampleTagWidthMM, 0.001), 'mm text reads back');
+
+  Check(LabelUnitFromText('mm') = luMM, 'mm setting');
+  Check(LabelUnitFromText(' MM ') = luMM, 'mm setting ignores case');
+  Check(LabelUnitFromText('in') = luInch, 'inch setting');
+  Check(LabelUnitFromText('') = luInch, 'no setting: inches');
+  Check(LabelUnitFromText('cm') = luInch, 'unknown setting: inches');
+end;
+
+{ ---- designer: rulers ---- }
+
+procedure Rulers;
+const
+  PxPerMM400 = 96 / 25.4 * 4;      // a 96 dpi screen at 400 %
+var
+  T: TArray<TRulerTick>;
+  U: TLabelUnit;
+  Px: Double;
+  i: Integer;
+const
+  Scales: array[0..6] of Double = (0.05, 0.5, 1, 3.78, 7.56, 15.12, 30.24);
+begin
+  // Inches at 400 %: sixteenths, a number at each inch.
+  T := RulerTicks(SampleTagWidthMM, luInch, PxPerMM400);
+  CheckInt(Length(T), 36, 'sixteenths along 2.2 in');
+  Check((T[0].Size = rtsMajor) and (T[0].Caption = '0'), 'starts at 0');
+  CheckNum(T[1].PosMM, MMPerInch / 16, 'a sixteenth');
+  Check((T[1].Size = rtsMinor) and (T[1].Caption = ''), 'sixteenths are minor');
+  Check(T[8].Size = rtsMedium, 'half inch is medium');
+  Check((T[16].Size = rtsMajor) and (T[16].Caption = '1'), 'one inch');
+  Check((T[32].Size = rtsMajor) and (T[32].Caption = '2'), 'two inches');
+  Check(T[35].PosMM <= SampleTagWidthMM, 'no tick past the label');
+
+  // An exact inch still gets its last tick.
+  T := RulerTicks(MMPerInch, luInch, PxPerMM400);
+  Check((Length(T) = 17) and (T[16].Caption = '1'), 'tick at the end of an exact inch');
+
+  // Coarser when ticks would crowd.
+  T := RulerTicks(MMPerInch, luInch, 1);
+  CheckInt(Length(T), 5, 'quarter inches at 1 px/mm');
+  Check(T[2].Size = rtsMedium, 'half inch at quarters');
+  T := RulerTicks(10 * MMPerInch, luInch, 0.1);
+  CheckInt(Length(T), 11, 'whole inches when tiny');
+  Check((T[10].Size = rtsMajor) and (T[10].Caption = '10'), 'ten inches');
+
+  // Millimetres.
+  T := RulerTicks(SampleTagHeightMM, luMM, PxPerMM400);
+  CheckInt(Length(T), 13, 'mm along 12.7 mm');
+  Check((T[5].Size = rtsMedium) and (T[5].Caption = ''), '5 mm is medium');
+  Check((T[10].Size = rtsMajor) and (T[10].Caption = '10'), '10 mm is numbered');
+  T := RulerTicks(SampleTagWidthMM, luMM, 1);
+  CheckInt(Length(T), 12, '5 mm steps at 1 px/mm');
+  CheckNum(T[11].PosMM, 55, 'last 5 mm step');
+  Check(T[1].Size = rtsMedium, '5 mm step is medium');
+  Check((T[2].Size = rtsMajor) and (T[2].Caption = '10'), '10 mm step is numbered');
+  T := RulerTicks(120, luMM, 0.1);
+  CheckInt(Length(T), 3, '50 mm steps when tiny');
+  Check((T[1].Caption = '50') and (T[2].Caption = '100'), 'numbered every step');
+
+  CheckInt(Length(RulerTicks(-1, luMM, 1)), 0, 'no ticks for a negative length');
+  CheckInt(Length(RulerTicks(10, luMM, 0)), 0, 'no ticks at no scale');
+
+  // At any zoom: in order, from 0, never past the end, never crowded unless
+  // already at the coarsest step.
+  for U := Low(TLabelUnit) to High(TLabelUnit) do
+    for Px in Scales do
+      begin
+        T := RulerTicks(SampleTagWidthMM, U, Px);
+        Check(Length(T) > 0, Format('%s at %g: has ticks', [LabelUnitAbbr[U], Px]));
+        CheckNum(T[0].PosMM, 0, Format('%s at %g: from 0', [LabelUnitAbbr[U], Px]));
+        Check(T[High(T)].PosMM <= SampleTagWidthMM + 1E-6, Format('%s at %g: within', [LabelUnitAbbr[U], Px]));
+        for i := 1 to High(T) do
+          begin
+            Check(T[i].PosMM > T[i - 1].PosMM, Format('%s at %g: in order', [LabelUnitAbbr[U], Px]));
+            Check(((T[i].PosMM - T[i - 1].PosMM) * Px >= RulerMinTickSpacingPx - 1E-6) or
+                  (Px < 0.1), Format('%s at %g: not crowded', [LabelUnitAbbr[U], Px]));
+          end;
+      end;
+end;
+
+// The rulers are drawn in their bands and leave the label area alone.
+procedure RulerDrawing;
+const
+  Back = clFuchsia;
+var
+  Bmp: TBitmap;
+  S: TLabelScale;
+begin
+  Bmp := TBitmap.Create;
+  try
+    Bmp.PixelFormat := pf24bit;
+    Bmp.SetSize(400, 150);
+    Bmp.Canvas.Brush.Color := Back;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    S := LabelScale(96, 1, Point(34, 34));
+    DrawLabelRulers(Bmp.Canvas, Rect(0, 0, Bmp.Width, Bmp.Height), S,
+                    SampleTagWidthMM, SampleTagHeightMM, luInch, 20, 11);
+    Check(Bmp.Canvas.Pixels[300, 5] <> Back, 'top ruler is drawn');
+    Check(Bmp.Canvas.Pixels[5, 120] <> Back, 'left ruler is drawn');
+    Check(Bmp.Canvas.Pixels[200, 60] = Back, 'label area is left alone');
+  finally
+    Bmp.Free;
+  end;
+end;
+
+{ ---- designer: editor ---- }
+
+type
+  TChangeCounter = class
+    Count: Integer;
+    procedure Changed(Sender: TObject);
+  end;
+
+procedure TChangeCounter.Changed(Sender: TObject);
+begin
+  Inc(Count);
+end;
+
+procedure SizeRange;
+
+  procedure Raises(const AW, AH: Double);
+  var
+    Raised: Boolean;
+  begin
+    Raised := False;
+    try
+      CheckLabelSize(AW, AH);
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, Format('%g x %g is refused', [AW, AH]));
+  end;
+
+begin
+  Check(LabelSizeInRange(LabelMinSizeMM, LabelMinSizeMM), 'smallest label');
+  Check(LabelSizeInRange(LabelMaxSizeMM, LabelMaxSizeMM), 'largest label');
+  Check(LabelSizeInRange(SampleTagWidthMM, SampleTagHeightMM), 'sample label');
+  Check(not LabelSizeInRange(4.99, 10), 'too narrow');
+  Check(not LabelSizeInRange(10, 300.01), 'too tall');
+  Check(not LabelSizeInRange(0, 0), 'no size');
+  CheckLabelSize(SampleTagWidthMM, SampleTagHeightMM);
+  Raises(4, 10);
+  Raises(10, 301);
+  Raises(-10, 10);
+end;
+
+procedure Editor;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  Kept: TLabelDesign;
+  Raised: Boolean;
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Check(not Ed.HasDesign and (Ed.Design = nil), 'starts with no design');
+    CheckInt(Ed.DesignNo, 0, 'no design number');
+    Check(not Ed.Modified, 'nothing to save');
+    Ed.SetName('X');
+    Ed.SetSize(50, 20);
+    CheckInt(Counter.Count, 0, 'no design: operations do nothing');
+
+    Ed.Open(CreateSampleLabelDesign, 7);
+    Check(Ed.HasDesign, 'open: has a design');
+    CheckInt(Ed.DesignNo, 7, 'open: design number');
+    Check(not Ed.Modified, 'open: nothing to save');
+    CheckInt(Counter.Count, 1, 'open: one change event');
+
+    Ed.SetName('  Rings  ');
+    CheckText(Ed.Design.Name, 'Rings', 'rename trims');
+    Check(Ed.Modified, 'rename: to save');
+    CheckInt(Counter.Count, 2, 'rename: one event');
+    Ed.SetName('Rings ');
+    CheckInt(Counter.Count, 2, 'same name: no event');
+
+    Ed.MarkSaved(9);
+    CheckInt(Ed.DesignNo, 9, 'saved: new number');
+    Check(not Ed.Modified, 'saved: nothing to save');
+    CheckInt(Counter.Count, 3, 'saved: one event');
+
+    Ed.SetSize(SampleTagWidthMM, SampleTagHeightMM);
+    Ed.SetSize(SampleTagWidthMM + 0.0004, SampleTagHeightMM);
+    CheckInt(Counter.Count, 3, 'same size: no event');
+    Check(not Ed.Modified, 'same size: nothing to save');
+
+    Ed.SetSize(50, 25);
+    CheckNum(Ed.Design.WidthMM, 50, 'resized width');
+    CheckNum(Ed.Design.HeightMM, 25, 'resized height');
+    CheckInt(Ed.Design.Elements.Count, 4, 'resize keeps the elements');
+    Check(Ed.Modified, 'resize: to save');
+    CheckInt(Counter.Count, 4, 'resize: one event');
+
+    Raised := False;
+    try
+      Ed.SetSize(4, 25);
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, 'too small: refused');
+    CheckNum(Ed.Design.WidthMM, 50, 'too small: width unchanged');
+    CheckNum(Ed.Design.HeightMM, 25, 'too small: height unchanged');
+    CheckInt(Counter.Count, 4, 'too small: no event');
+
+    Ed.SetSize(LabelMinSizeMM, LabelMaxSizeMM);
+    CheckInt(Counter.Count, 5, 'limits are allowed');
+
+    // Opening the design already open keeps it.
+    Kept := Ed.Design;
+    Ed.Open(Kept, 3);
+    Check(Ed.Design = Kept, 'reopen keeps the design');
+    CheckInt(Ed.DesignNo, 3, 'reopen: number');
+    Check(not Ed.Modified, 'reopen: nothing to save');
+
+    Ed.Open(TLabelDesign.Create, 0);
+    CheckInt(Ed.DesignNo, 0, 'unsaved design: no number');
+    CheckNum(Ed.Design.WidthMM, SampleTagWidthMM, 'new design: sample size');
+    CheckInt(Counter.Count, 7, 'open again: one event');
+
+    Ed.SetName('Bracelets');
+    Ed.Close;
+    Check(not Ed.HasDesign, 'closed: no design');
+    CheckInt(Ed.DesignNo, 0, 'closed: no number');
+    Check(not Ed.Modified, 'closed: nothing to save');
+    CheckInt(Counter.Count, 9, 'close: one event');
+
+    Ed.Open(CreateSampleLabelDesign, 1);   // freed by the editor below
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
+procedure DesignNames;
+begin
+  CheckText(UniqueDesignName('New label', []), 'New label', 'free name');
+  CheckText(UniqueDesignName('New label', ['New label']), 'New label 2', 'second');
+  CheckText(UniqueDesignName('New label', ['new label', 'NEW LABEL 2']), 'New label 3', 'ignores case');
+  CheckText(UniqueDesignName('New label', ['New label 2']), 'New label', 'base is free');
+  CheckText(UniqueDesignName(' New label ', ['New label ']), 'New label 2', 'trims');
+end;
+
 begin
   try
     FieldList;
@@ -376,6 +687,12 @@ begin
     Fonts;
     Texts;
     Drawing;
+    Units;
+    Rulers;
+    RulerDrawing;
+    SizeRange;
+    Editor;
+    DesignNames;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do

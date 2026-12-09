@@ -108,10 +108,18 @@ type
   wing, karat and weight on the right one. The caller frees the result. }
 function CreateSampleLabelDesign: TLabelDesign;
 
+{ True when a label of this size can be made (LabelMinSizeMM to
+  LabelMaxSizeMM on each side). }
+function LabelSizeInRange(const AWidthMM, AHeightMM: Double): Boolean;
+
+{ Raises ELabelDesignError, with the allowed range, when LabelSizeInRange is
+  False. }
+procedure CheckLabelSize(const AWidthMM, AHeightMM: Double);
+
 implementation
 
 uses
-  System.Math, System.JSON, uLabelFields;
+  System.Math, System.JSON, uLabelFields, uLabelUnits;
 
 const
   KindNames: array[TLabelElementKind] of string = ('field', 'text');
@@ -355,8 +363,7 @@ begin
 
     NewWidth := ReadNumber(Root, 'widthMM', 0);
     NewHeight := ReadNumber(Root, 'heightMM', 0);
-    if not InRange(NewWidth, LabelMinSizeMM, LabelMaxSizeMM) or
-       not InRange(NewHeight, LabelMinSizeMM, LabelMaxSizeMM) then
+    if not LabelSizeInRange(NewWidth, NewHeight) then
       Fail(Format('a label of %g x %g mm is out of range.', [NewWidth, NewHeight]));
 
     // Read everything first: a bad element must leave the design unchanged.
@@ -381,6 +388,21 @@ begin
   finally
     Value.Free;
   end;
+end;
+
+function LabelSizeInRange(const AWidthMM, AHeightMM: Double): Boolean;
+begin
+  Result := InRange(AWidthMM, LabelMinSizeMM, LabelMaxSizeMM) and
+            InRange(AHeightMM, LabelMinSizeMM, LabelMaxSizeMM);
+end;
+
+procedure CheckLabelSize(const AWidthMM, AHeightMM: Double);
+begin
+  if not LabelSizeInRange(AWidthMM, AHeightMM) then
+    raise ELabelDesignError.CreateFmt(
+      'A label can be from %d mm to %d mm (%s in to %s in) on each side.',
+      [LabelMinSizeMM, LabelMaxSizeMM,
+       FormatFloat('0.##', LabelMinSizeMM / MMPerInch), FormatFloat('0.##', LabelMaxSizeMM / MMPerInch)]);
 end;
 
 function CreateSampleLabelDesign: TLabelDesign;

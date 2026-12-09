@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1 built 2026-12-09 on branch `feature/price-tags`, to test.
+Saved 2026-12-08. Status: step 1 and step 2a tested and committed 2026-12-09 on branch `feature/price-tags`; 2b in progress.
 
 ## Goal
 
@@ -23,8 +23,8 @@ Today the stores design and print their tags in separate label software, either 
 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
-| 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Built 2026-12-09; to test |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | |
+| 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a done 2026-12-09 |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -54,6 +54,9 @@ All label units start with `uLabel` so they sort together.
 | `uLabelRender.pas` | Draws a design + values onto a `TCanvas` at a given DPI and zoom. Designer mode also draws guides (no-print zones, selection) | Design, fields, barcode, `Vcl.Graphics` | Database, forms |
 | `uLabelItemData.pas` | Reads one or many items and fills `TLabelValues` (joins the J lookups, formats price and weight) | Fields, `DM.ConnFB` | Forms, drawing |
 | `uLabelDesignStore.pas` | Lists, loads, saves, copies and deletes designs in `LABEL_DESIGNS`; the store's default design | Design, `DM.ConnFB` | Forms, drawing |
+| `uLabelUnits.pas` | Inches / millimetres: conversion, how lengths show in the boxes, reading typed lengths | System units only | VCL, database |
+| `uLabelRuler.pas` | The designer's rulers: where the ticks go (plain arithmetic) and drawing them | Units, render, `Vcl.Graphics` | Database, forms |
+| `uLabelEditor.pas` | `TLabelDesignEditor`: the design being edited, its saved number and whether it has unsaved changes. Every change goes through it and fires `OnChange` (undo hooks in here later) | Design | VCL, database |
 | `LabelDesigner.pas/.dfm` | `TfrmLabelDesigner`: the designer screen | All of the above | SQL |
 | `uLabelPrint.pas` (step 3) | Prints designs for a list of items to the tag printer, one label per page | Render, item data, `uPrinting` | Forms |
 | `uLabelQueue.pas` (step 4) | What needs a tag; writes the print log | `DM.ConnFB` | Drawing |
@@ -149,8 +152,41 @@ Each piece is usable on its own:
 - **2d** Font (name, size, bold), alignment, fixed text. Decide what happens when text doesn't fit: shrink to fit or cut.
 - **2e** Barcode element (Code 128; QR / DataMatrix decision).
 - **2f** Rotation (0, 90, 180, 270) and no-print zones, for fold-over tags (two wings joined by a tail; the back wing is usually turned 180°).
-- **2g** Design list: new, open, copy, rename, delete, set as default.
+- **2g** Design list: copy, set as default. (New, open, rename and delete came early, in 2a.) Deleting the default design must clear `LABEL_DEFAULT_DESIGN`.
 - **2h** Undo / redo, if wanted by then.
+
+### 2a built (2026-12-09, tested by the user the same day)
+
+- New units: `uLabelUnits`, `uLabelRuler`, `uLabelEditor` (see the units table). `TLabelDesignStore.Delete`; `CheckLabelSize` / `LabelSizeInRange` in `uLabelDesign`; `PawnYesNoCancel` in `uPawnDialogs`.
+- The screen: design list with **New**, **Save**, **Delete** and **Add Sample Design** on top; a **Label** box on the right (name, width, height, units) and the **Show an item** box under it; the label with rulers in the middle.
+- `RunLabelTests.ps1`: 1177 checks pass (units, typed lengths, ruler ticks at every zoom, rulers drawn only in their bands, size limits, the editor's change events and refusals, new-design names).
+
+Decisions made while building:
+
+- **New saves at once**, named "New label" ("New label 2", ... when taken) with the size of the design on screen, so it is in the list right away; the cursor goes to the Name box to rename it.
+- **Typed values apply when leaving the box or pressing Enter**, and before any save. A bad value shows a message and the box goes back to the design's value.
+- **Sizes:** from 5 mm to 300 mm (0.2 in to 11.81 in) on each side. Typed in the chosen unit; a unit typed after the number wins (`56 mm` while showing inches; `2.2"`); `2,2` reads as `2.2`.
+- **Inches or millimetres is a per-user display setting** (`[LabelDesigner] Units` in the local PawnPro.ini), default inches. Designs stay in millimetres. Inches show 3 decimals, millimetres 2. A box left untouched keeps the exact stored size, so tabbing through doesn't mark the design changed.
+- **Resizing leaves the elements where they are**; anything now off the label is cut, as on paper.
+- **Unsaved changes:** the title shows `*`, the status line says "Not saved.", and Save is enabled only then. Opening another design, New, Add Sample Design or Close asks "Save the changes ...?" with Yes / No / Cancel.
+- **Delete asks first** and can't be undone; the first remaining design opens.
+- **Rulers** run along the top and the left, 0 at the label's corner, on screen only. Ticks are never closer than 4 pixels; on a 96 dpi screen that is sixteenths of an inch at every zoom, and 2 mm steps at 100 % but 1 mm from 200 %.
+- **The item shown stays** when another design opens, to compare designs on the same item.
+
+### 2a tests
+
+1. Settings tab → **Label Designer** → the first design opens. Right side: its name, Width 2.2, Height 0.5, Units Inches. Rulers on top and left, 0 at the label's corner, 1 and 2 at the inches.
+2. Units → **Millimeters** → 55.88 and 12.7; rulers numbered every 10 mm. Close and reopen → still millimetres. (Back to inches if preferred.)
+3. Zoom 100 % and 800 % → ruler ticks never smudge (in millimetres: 2 mm steps at 100 %, 1 mm at 800 %); at 800 % the rulers scroll with the label.
+4. **New** → "New label" is added and selected, same size as the design before, Name box ready to type. Type "Ring tag" + Enter → title "Label Designer - Ring tag *", Save enabled, status "Not saved."
+5. Width 1.5, Height 1 + Tab → the label and rulers redraw at the new size. Type `40 mm` in Width while in inches → shows 1.575.
+6. Width `abc` → message, box goes back. Width 0.1 → "A label can be from 5 mm to 300 mm ...", box goes back. Empty name → "Give the label design a name."
+7. **Save** → the `*` goes, Save disabled, "Ring tag" in the list in name order.
+8. Change the width, then pick another design in the list → "Save the changes ...?". **Cancel** → stays, change kept. **No** → the other design opens; back to Ring tag → old width. **Yes** → saved, then switches.
+9. Change something, then **Close** (or Esc) → the same question; Cancel keeps the screen open.
+10. Rename Ring tag to the sample's name, Save → "There is already a label design named ..."; it stays unsaved.
+11. **Delete** Ring tag → asks → gone, the first remaining design opens. Delete every design → "No label designs yet..." and the boxes empty and greyed. **New** from there → a 2.2 x 0.5 in label.
+12. Show an item (step 1 test 5) still works, and the item stays when switching designs.
 
 **Early print test** after 2c: print a design to the Epson TM-T20IV or to "Microsoft Print to PDF" at the label's size. That catches size and position problems early. The 80 mm receipts once printed about 7 mm off-centre through a driver, cause never proven.
 
