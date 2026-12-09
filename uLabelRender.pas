@@ -1,0 +1,218 @@
+﻿unit uLabelRender;
+
+{ Price tags: draws a design for one item (Docs/PriceTags_Plan.md).
+
+  This is the only code that draws a label. The designer, the preview and the
+  printer (step 3) all call DrawLabel with their own scale, so what the screen
+  shows is what prints: only the dots per inch and the zoom change.
+
+  Two halves:
+    - Layout: TLabelScale, LabelRect, ElementRect, ElementText,
+      FontHeightPixels. Plain arithmetic, checked by the console tests.
+    - Painting: DrawLabel. GDI calls on a TCanvas.
+
+  Fonts are sized with Font.Height in the surface's own pixels, never with
+  Font.Size, which assumes the screen's dots per inch and would be wrong on a
+  printer. }
+
+interface
+
+uses
+  Winapi.Windows, System.Types, Vcl.Graphics, uLabelDesign, uLabelFields;
+
+type
+  { How millimetres become pixels on one surface. }
+  TLabelScale = record
+    Dpi: Double;      // the surface's dots per inch: about 96 on screen, 203 or 300 on a label printer
+    Zoom: Double;     // 1 = actual size
+    Origin: TPoint;   // where the label's top-left corner goes, in pixels
+    function PixelsPerMM: Double;
+    { A length in pixels. }
+    function ToPixels(const AMM: Double): Integer;
+    { A position in pixels, from the surface's corner. }
+    function ToX(const AMM: Double): Integer;
+    function ToY(const AMM: Double): Integer;
+  end;
+
+function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint): TLabelScale;
+
+{ Where the label and its elements go on the surface. Edges are rounded from
+  millimetres one by one, so two elements that touch in the design touch in
+  pixels too, at every zoom. }
+function LabelRect(const AScale: TLabelScale; ADesign: TLabelDesign): TRect;
+function ElementRect(const AScale: TLabelScale; AElement: TLabelElement): TRect;
+
+{ What an element shows: the item's value of its field, or its fixed text. }
+function ElementText(AElement: TLabelElement; AValues: TLabelValues): string;
+
+{ A font size in points as a character height in the surface's pixels. }
+function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Integer;
+
+type
+  TLabelDrawOption = (
+    ldoLabelOutline,     // the label's edge (screen only: paper has its own)
+    ldoElementFrames);   // a dotted box around each element (designer only)
+  TLabelDrawOptions = set of TLabelDrawOption;
+
+{ Draws ADesign with AValues. The label is filled white and nothing is drawn
+  outside it. The canvas's clipping is left as it was; its font, pen and
+  brush are changed, so a caller sets its own before drawing anything else. }
+procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValues;
+  const AScale: TLabelScale; AOptions: TLabelDrawOptions);
+
+implementation
+
+uses
+  System.Math, System.SysUtils;
+
+const
+  MMPerInch = 25.4;
+  PointsPerInch = 72;
+
+{ TLabelScale }
+
+function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint): TLabelScale;
+begin
+  Result.Dpi := ADpi;
+  Result.Zoom := AZoom;
+  Result.Origin := AOrigin;
+end;
+
+function TLabelScale.PixelsPerMM: Double;
+begin
+  Result := Dpi * Zoom / MMPerInch;
+end;
+
+function TLabelScale.ToPixels(const AMM: Double): Integer;
+begin
+  Result := Round(AMM * PixelsPerMM);
+end;
+
+function TLabelScale.ToX(const AMM: Double): Integer;
+begin
+  Result := Origin.X + ToPixels(AMM);
+end;
+
+function TLabelScale.ToY(const AMM: Double): Integer;
+begin
+  Result := Origin.Y + ToPixels(AMM);
+end;
+
+{ Layout }
+
+function LabelRect(const AScale: TLabelScale; ADesign: TLabelDesign): TRect;
+begin
+  Result := Rect(AScale.ToX(0), AScale.ToY(0),
+                 AScale.ToX(ADesign.WidthMM), AScale.ToY(ADesign.HeightMM));
+end;
+
+function ElementRect(const AScale: TLabelScale; AElement: TLabelElement): TRect;
+begin
+  Result := Rect(AScale.ToX(AElement.LeftMM), AScale.ToY(AElement.TopMM),
+                 AScale.ToX(AElement.LeftMM + AElement.WidthMM),
+                 AScale.ToY(AElement.TopMM + AElement.HeightMM));
+end;
+
+function ElementText(AElement: TLabelElement; AValues: TLabelValues): string;
+begin
+  case AElement.Kind of
+    lekField:
+      if AValues = nil then
+        Result := ''
+      else
+        Result := AValues.ValueOf(AElement.FieldId);
+    lekText:
+      Result := AElement.Text;
+  else
+    Result := '';
+  end;
+end;
+
+function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Integer;
+begin
+  Result := Max(1, Round(ASizePt * AScale.Dpi * AScale.Zoom / PointsPerInch));
+end;
+
+{ Painting }
+
+const
+  AlignFlags: array[TLabelTextAlign] of Cardinal = (DT_LEFT, DT_CENTER, DT_RIGHT);
+
+procedure DrawElementText(ACanvas: TCanvas; AElement: TLabelElement; const AText: string;
+  const AScale: TLabelScale);
+var
+  R: TRect;
+begin
+  R := ElementRect(AScale, AElement);
+  ACanvas.Font.Name := AElement.FontName;
+  ACanvas.Font.Height := -FontHeightPixels(AScale, AElement.FontSize);
+  if AElement.Bold then
+    ACanvas.Font.Style := [fsBold]
+  else
+    ACanvas.Font.Style := [];
+  ACanvas.Font.Color := clBlack;
+  ACanvas.Brush.Style := bsClear;
+  // DT_NOPREFIX: an '&' in a description is printed, not taken as a shortcut.
+  // Without DT_NOCLIP the text is cut at the element's edges.
+  DrawText(ACanvas.Handle, PChar(AText), Length(AText), R,
+           DT_SINGLELINE or DT_VCENTER or DT_NOPREFIX or AlignFlags[AElement.Align]);
+end;
+
+procedure DrawElementFrame(ACanvas: TCanvas; AElement: TLabelElement; const AScale: TLabelScale);
+var
+  R: TRect;
+begin
+  R := ElementRect(AScale, AElement);
+  ACanvas.Pen.Color := clSilver;
+  ACanvas.Pen.Style := psDot;
+  ACanvas.Pen.Width := 1;
+  ACanvas.Brush.Style := bsClear;
+  ACanvas.Rectangle(R);
+end;
+
+procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValues;
+  const AScale: TLabelScale; AOptions: TLabelDrawOptions);
+var
+  LabelR: TRect;
+  SavedDC: Integer;
+  E: TLabelElement;
+  Text: string;
+begin
+  LabelR := LabelRect(AScale, ADesign);
+  SavedDC := SaveDC(ACanvas.Handle);
+  try
+    ACanvas.Brush.Style := bsSolid;
+    ACanvas.Brush.Color := clWhite;
+    ACanvas.FillRect(LabelR);
+
+    // Nothing is drawn outside the label, as on the paper.
+    IntersectClipRect(ACanvas.Handle, LabelR.Left, LabelR.Top, LabelR.Right, LabelR.Bottom);
+
+    for E in ADesign.Elements do
+      begin
+        Text := ElementText(E, AValues);
+        if Text <> '' then
+          DrawElementText(ACanvas, E, Text, AScale);
+      end;
+
+    if ldoElementFrames in AOptions then
+      for E in ADesign.Elements do
+        DrawElementFrame(ACanvas, E, AScale);
+  finally
+    RestoreDC(ACanvas.Handle, SavedDC);
+    // RestoreDC put the old GDI objects back behind TCanvas's back: make it
+    // select its own again on next use.
+    ACanvas.Refresh;
+  end;
+
+  if ldoLabelOutline in AOptions then
+    begin
+      ACanvas.Pen.Color := clGray;
+      ACanvas.Pen.Style := psSolid;
+      ACanvas.Pen.Width := 1;
+      ACanvas.Brush.Style := bsClear;
+      ACanvas.Rectangle(LabelR.Left - 1, LabelR.Top - 1, LabelR.Right + 1, LabelR.Bottom + 1);
+    end;
+end;
+
+end.

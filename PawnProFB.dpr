@@ -120,7 +120,13 @@ uses
   EnterRcvItem in 'EnterRcvItem.pas' {frmEnterRcvItem},
   uSaleTicket in 'uSaleTicket.pas',
   EndOfDay in 'EndOfDay.pas' {frmEndOfDay},
-  SaleTickets in 'SaleTickets.pas' {frmSaleTickets};
+  SaleTickets in 'SaleTickets.pas' {frmSaleTickets},
+  uLabelFields in 'uLabelFields.pas',
+  uLabelDesign in 'uLabelDesign.pas',
+  uLabelRender in 'uLabelRender.pas',
+  uLabelItemData in 'uLabelItemData.pas',
+  uLabelDesignStore in 'uLabelDesignStore.pas',
+  LabelDesigner in 'LabelDesigner.pas' {frmLabelDesigner};
 
 {$R *.RES}
 

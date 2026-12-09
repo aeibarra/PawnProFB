@@ -1,0 +1,418 @@
+﻿unit uLabelDesign;
+
+{ Price tags: a design, as data only (Docs/PriceTags_Plan.md).
+
+  A design is the label's size and the elements placed on it. Every
+  measurement is in millimetres from the label's top-left corner; pixels and
+  printer dots exist only in uLabelRender. Elements are drawn in list order,
+  so a later element is drawn over an earlier one.
+
+  The layout is saved as JSON (ToJSON / LoadFromJSON) with a format number.
+  The design's name is not in the JSON: uLabelDesignStore keeps it in its own
+  column, so there is only one copy of it.
+    - A key added later must have a default, so an older layout still loads.
+    - A layout with a newer format, or an element kind this build doesn't
+      know, is refused rather than half-read.
+
+  No VCL, no database: the console tests use this unit
+  (Tools\Tests\RunLabelTests.ps1). }
+
+interface
+
+uses
+  System.SysUtils, System.Generics.Collections;
+
+const
+  // The JSON format this build writes and the newest it reads. Raise it when
+  // an older PawnPro could no longer read a design correctly.
+  LabelDesignFormat = 1;
+
+  LabelMinSizeMM = 5;       // label side
+  LabelMaxSizeMM = 300;
+  LabelMinFontSize = 2;     // points
+  LabelMaxFontSize = 200;
+
+  DefaultLabelFontName = 'Arial';
+  DefaultLabelFontSize = 8;
+
+  // A common barbell jewelry tag, 2.2" x 0.5" (the sample design).
+  SampleTagWidthMM  = 55.88;
+  SampleTagHeightMM = 12.7;
+  SampleDesignName  = 'Sample tag 2.2 x 0.5 in';
+
+type
+  ELabelDesignError = class(Exception);
+
+  TLabelElementKind = (lekField, lekText);
+  TLabelTextAlign = (ltaLeft, ltaCenter, ltaRight);
+
+  { One thing printed on the label: an item field or fixed text, in a box.
+    The text is one line, centred vertically in the box and cut at its edges. }
+  TLabelElement = class
+  private
+    FKind: TLabelElementKind;
+    FFieldId: string;
+    FText: string;
+    FLeftMM: Double;
+    FTopMM: Double;
+    FWidthMM: Double;
+    FHeightMM: Double;
+    FFontName: string;
+    FFontSize: Double;
+    FBold: Boolean;
+    FAlign: TLabelTextAlign;
+  public
+    constructor Create(AKind: TLabelElementKind);
+    procedure Assign(Source: TLabelElement);
+    property Kind: TLabelElementKind read FKind write FKind;
+    property FieldId: string read FFieldId write FFieldId;   // lekField: an id from uLabelFields
+    property Text: string read FText write FText;            // lekText: the text itself
+    property LeftMM: Double read FLeftMM write FLeftMM;
+    property TopMM: Double read FTopMM write FTopMM;
+    property WidthMM: Double read FWidthMM write FWidthMM;
+    property HeightMM: Double read FHeightMM write FHeightMM;
+    property FontName: string read FFontName write FFontName;
+    property FontSize: Double read FFontSize write FFontSize; // points
+    property Bold: Boolean read FBold write FBold;
+    property Align: TLabelTextAlign read FAlign write FAlign;
+  end;
+
+  TLabelDesign = class
+  private
+    FName: string;
+    FWidthMM: Double;
+    FHeightMM: Double;
+    FElements: TObjectList<TLabelElement>;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Clear;
+    procedure Assign(Source: TLabelDesign);
+    function AddField(const AFieldId: string;
+      const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+    function AddText(const AText: string;
+      const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+    { The layout (size and elements) as JSON, without the name. }
+    function ToJSON: string;
+    { Replaces the layout with the one in AJSON; the name is kept. Raises
+      ELabelDesignError when the text is not a layout this build can read,
+      and then leaves the design unchanged. }
+    procedure LoadFromJSON(const AJSON: string);
+    property Name: string read FName write FName;
+    property WidthMM: Double read FWidthMM write FWidthMM;
+    property HeightMM: Double read FHeightMM write FHeightMM;
+    property Elements: TObjectList<TLabelElement> read FElements;
+  end;
+
+{ A starting design for a barbell tag: price and item number on the left
+  wing, karat and weight on the right one. The caller frees the result. }
+function CreateSampleLabelDesign: TLabelDesign;
+
+implementation
+
+uses
+  System.Math, System.JSON, uLabelFields;
+
+const
+  KindNames: array[TLabelElementKind] of string = ('field', 'text');
+  AlignNames: array[TLabelTextAlign] of string = ('left', 'center', 'right');
+
+{ TLabelElement }
+
+constructor TLabelElement.Create(AKind: TLabelElementKind);
+begin
+  inherited Create;
+  FKind := AKind;
+  FFontName := DefaultLabelFontName;
+  FFontSize := DefaultLabelFontSize;
+  FAlign := ltaLeft;
+end;
+
+procedure TLabelElement.Assign(Source: TLabelElement);
+begin
+  FKind := Source.FKind;
+  FFieldId := Source.FFieldId;
+  FText := Source.FText;
+  FLeftMM := Source.FLeftMM;
+  FTopMM := Source.FTopMM;
+  FWidthMM := Source.FWidthMM;
+  FHeightMM := Source.FHeightMM;
+  FFontName := Source.FFontName;
+  FFontSize := Source.FFontSize;
+  FBold := Source.FBold;
+  FAlign := Source.FAlign;
+end;
+
+{ TLabelDesign }
+
+constructor TLabelDesign.Create;
+begin
+  inherited Create;
+  FElements := TObjectList<TLabelElement>.Create(True);
+  FWidthMM := SampleTagWidthMM;
+  FHeightMM := SampleTagHeightMM;
+end;
+
+destructor TLabelDesign.Destroy;
+begin
+  FElements.Free;
+  inherited;
+end;
+
+procedure TLabelDesign.Clear;
+begin
+  FElements.Clear;
+end;
+
+procedure TLabelDesign.Assign(Source: TLabelDesign);
+var
+  E, Copy: TLabelElement;
+begin
+  FName := Source.FName;
+  FWidthMM := Source.FWidthMM;
+  FHeightMM := Source.FHeightMM;
+  FElements.Clear;
+  for E in Source.FElements do
+    begin
+      Copy := TLabelElement.Create(E.Kind);
+      Copy.Assign(E);
+      FElements.Add(Copy);
+    end;
+end;
+
+function TLabelDesign.AddField(const AFieldId: string;
+  const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+begin
+  Result := TLabelElement.Create(lekField);
+  Result.FieldId := AFieldId;
+  Result.LeftMM := ALeftMM;
+  Result.TopMM := ATopMM;
+  Result.WidthMM := AWidthMM;
+  Result.HeightMM := AHeightMM;
+  FElements.Add(Result);
+end;
+
+function TLabelDesign.AddText(const AText: string;
+  const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+begin
+  Result := TLabelElement.Create(lekText);
+  Result.Text := AText;
+  Result.LeftMM := ALeftMM;
+  Result.TopMM := ATopMM;
+  Result.WidthMM := AWidthMM;
+  Result.HeightMM := AHeightMM;
+  FElements.Add(Result);
+end;
+
+{ JSON }
+
+// Thousandths of a millimetre are far finer than any printer dot, and
+// rounding keeps save -> load -> save byte-identical.
+function MMNumber(const AValue: Double): TJSONNumber;
+begin
+  Result := TJSONNumber.Create(SimpleRoundTo(AValue, -3));
+end;
+
+function TLabelDesign.ToJSON: string;
+var
+  Root, Item: TJSONObject;
+  List: TJSONArray;
+  E: TLabelElement;
+begin
+  Root := TJSONObject.Create;
+  try
+    Root.AddPair('format', TJSONNumber.Create(LabelDesignFormat));
+    Root.AddPair('widthMM', MMNumber(FWidthMM));
+    Root.AddPair('heightMM', MMNumber(FHeightMM));
+    List := TJSONArray.Create;
+    Root.AddPair('elements', List);
+    for E in FElements do
+      begin
+        Item := TJSONObject.Create;
+        List.AddElement(Item);
+        Item.AddPair('kind', KindNames[E.Kind]);
+        case E.Kind of
+          lekField: Item.AddPair('field', E.FieldId);
+          lekText:  Item.AddPair('text', E.Text);
+        end;
+        Item.AddPair('leftMM', MMNumber(E.LeftMM));
+        Item.AddPair('topMM', MMNumber(E.TopMM));
+        Item.AddPair('widthMM', MMNumber(E.WidthMM));
+        Item.AddPair('heightMM', MMNumber(E.HeightMM));
+        Item.AddPair('font', E.FontName);
+        Item.AddPair('sizePt', MMNumber(E.FontSize));
+        Item.AddPair('bold', TJSONBool.Create(E.Bold));
+        Item.AddPair('align', AlignNames[E.Align]);
+      end;
+    Result := Root.ToJSON;
+  finally
+    Root.Free;
+  end;
+end;
+
+procedure Fail(const AMessage: string);
+begin
+  raise ELabelDesignError.Create('This label design can''t be opened: ' + AMessage);
+end;
+
+function ReadNumber(AObj: TJSONObject; const AKey: string; const ADefault: Double): Double;
+begin
+  if not AObj.TryGetValue<Double>(AKey, Result) then
+    Result := ADefault;
+end;
+
+function ReadText(AObj: TJSONObject; const AKey, ADefault: string): string;
+begin
+  if not AObj.TryGetValue<string>(AKey, Result) then
+    Result := ADefault;
+end;
+
+function ReadBool(AObj: TJSONObject; const AKey: string; const ADefault: Boolean): Boolean;
+begin
+  if not AObj.TryGetValue<Boolean>(AKey, Result) then
+    Result := ADefault;
+end;
+
+function TryKindFromName(const AName: string; out AKind: TLabelElementKind): Boolean;
+var
+  K: TLabelElementKind;
+begin
+  for K := Low(TLabelElementKind) to High(TLabelElementKind) do
+    if SameText(KindNames[K], AName) then
+      begin
+        AKind := K;
+        exit(True);
+      end;
+  Result := False;
+end;
+
+// An unknown alignment is not worth refusing a design for: left.
+function AlignFromName(const AName: string): TLabelTextAlign;
+var
+  A: TLabelTextAlign;
+begin
+  for A := Low(TLabelTextAlign) to High(TLabelTextAlign) do
+    if SameText(AlignNames[A], AName) then
+      exit(A);
+  Result := ltaLeft;
+end;
+
+function ReadElement(AObj: TJSONObject): TLabelElement;
+var
+  KindName: string;
+  Kind: TLabelElementKind;
+begin
+  KindName := ReadText(AObj, 'kind', '');
+  if not TryKindFromName(KindName, Kind) then
+    Fail(Format('it has a "%s" element, which this version of PawnPro doesn''t know. ' +
+                'Update PawnPro on this PC.', [KindName]));
+
+  Result := TLabelElement.Create(Kind);
+  try
+    Result.FieldId := ReadText(AObj, 'field', '');
+    Result.Text := ReadText(AObj, 'text', '');
+    Result.LeftMM := ReadNumber(AObj, 'leftMM', 0);
+    Result.TopMM := ReadNumber(AObj, 'topMM', 0);
+    Result.WidthMM := ReadNumber(AObj, 'widthMM', 0);
+    Result.HeightMM := ReadNumber(AObj, 'heightMM', 0);
+    Result.FontName := ReadText(AObj, 'font', DefaultLabelFontName);
+    Result.FontSize := ReadNumber(AObj, 'sizePt', DefaultLabelFontSize);
+    Result.Bold := ReadBool(AObj, 'bold', False);
+    Result.Align := AlignFromName(ReadText(AObj, 'align', AlignNames[ltaLeft]));
+
+    if (Result.WidthMM <= 0) or (Result.HeightMM <= 0) then
+      Fail('an element has no width or height.');
+    if (Result.FontSize < LabelMinFontSize) or (Result.FontSize > LabelMaxFontSize) then
+      Fail(Format('a font size of %g points is out of range.', [Result.FontSize]));
+    if Trim(Result.FontName) = '' then
+      Result.FontName := DefaultLabelFontName;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TLabelDesign.LoadFromJSON(const AJSON: string);
+var
+  Value: TJSONValue;
+  Root: TJSONObject;
+  List: TJSONArray;
+  Item: TJSONValue;
+  FormatNo: Integer;
+  NewWidth, NewHeight: Double;
+  NewElements: TObjectList<TLabelElement>;
+begin
+  Value := TJSONObject.ParseJSONValue(AJSON);
+  try
+    if not (Value is TJSONObject) then
+      Fail('the saved layout is damaged.');
+    Root := TJSONObject(Value);
+
+    if not Root.TryGetValue<Integer>('format', FormatNo) then
+      Fail('the saved layout has no format number.');
+    if FormatNo > LabelDesignFormat then
+      Fail('it was made by a newer version of PawnPro. Update PawnPro on this PC.');
+
+    NewWidth := ReadNumber(Root, 'widthMM', 0);
+    NewHeight := ReadNumber(Root, 'heightMM', 0);
+    if not InRange(NewWidth, LabelMinSizeMM, LabelMaxSizeMM) or
+       not InRange(NewHeight, LabelMinSizeMM, LabelMaxSizeMM) then
+      Fail(Format('a label of %g x %g mm is out of range.', [NewWidth, NewHeight]));
+
+    // Read everything first: a bad element must leave the design unchanged.
+    NewElements := TObjectList<TLabelElement>.Create(True);
+    try
+      if Root.TryGetValue<TJSONArray>('elements', List) then
+        for Item in List do
+          begin
+            if not (Item is TJSONObject) then
+              Fail('an element is damaged.');
+            NewElements.Add(ReadElement(TJSONObject(Item)));
+          end;
+
+      FWidthMM := NewWidth;
+      FHeightMM := NewHeight;
+      FElements.Clear;
+      NewElements.OwnsObjects := False;
+      FElements.AddRange(NewElements);
+    finally
+      NewElements.Free;
+    end;
+  finally
+    Value.Free;
+  end;
+end;
+
+function CreateSampleLabelDesign: TLabelDesign;
+const
+  WingMM = 14;     // each wing of the barbell; the tail between them is blank
+  Margin = 0.8;
+var
+  RightWing, BoxWidth: Double;
+
+  procedure AddCentred(ADesign: TLabelDesign; const AFieldId: string;
+    const ALeftMM, ATopMM, AHeightMM, AFontSize: Double; ABold: Boolean);
+  var
+    E: TLabelElement;
+  begin
+    E := ADesign.AddField(AFieldId, ALeftMM, ATopMM, BoxWidth, AHeightMM);
+    E.FontSize := AFontSize;
+    E.Bold := ABold;
+    E.Align := ltaCenter;
+  end;
+
+begin
+  Result := TLabelDesign.Create;
+  Result.Name := SampleDesignName;
+  Result.WidthMM := SampleTagWidthMM;
+  Result.HeightMM := SampleTagHeightMM;
+  RightWing := SampleTagWidthMM - WingMM;
+  BoxWidth := WingMM - 2 * Margin;
+
+  AddCentred(Result, LabelFieldPrice,      Margin,             0.8, 5.8, 8, True);
+  AddCentred(Result, LabelFieldItemNumber, Margin,             6.6, 5.2, 7, False);
+  AddCentred(Result, LabelFieldKarat,      RightWing + Margin, 0.8, 5.8, 7, True);
+  AddCentred(Result, LabelFieldWeight,     RightWing + Margin, 6.6, 5.2, 7, False);
+end;
+
+end.

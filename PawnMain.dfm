@@ -208,7 +208,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 78
+      Height = 29
       Align = alClient
       AutoResize = False
       AutoStyle = False
@@ -370,7 +370,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 78
+      Height = 29
       Align = alClient
       AutoStyle = False
       Images = DM.vilMain
@@ -534,7 +534,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 78
+      Height = 29
       Align = alClient
       AutoStyle = False
       Images = DM.vilMain
@@ -715,7 +715,7 @@ object frmPawnMain: TfrmPawnMain
       Left = 0
       Top = 0
       Width = 1461
-      Height = 78
+      Height = 29
       Align = alClient
       AutoStyle = False
       Images = DM.vilMain
@@ -748,6 +748,7 @@ object frmPawnMain: TfrmPawnMain
       VisualStyle = vsGradient
       ToolbarControls = (
         btnSelectPrinters
+        btnLabelDesigner
         btnLeadsOnlineFTPParams
         btnStoreSettings
         RzSpacer1
@@ -773,9 +774,22 @@ object frmPawnMain: TfrmPawnMain
         Caption = 'Select Report Printers'
         OnClick = btnSelectPrintersClick
       end
-      object btnLeadsOnlineFTPParams: TRzToolButton
+      object btnLabelDesigner: TRzToolButton
         AlignWithMargins = True
         Left = 97
+        Top = 0
+        Width = 90
+        Height = 76
+        ImageIndex = 11
+        Layout = blGlyphTop
+        Spacing = 1
+        UseToolbarButtonSize = False
+        Caption = 'Label Designer'
+        OnClick = btnLabelDesignerClick
+      end
+      object btnLeadsOnlineFTPParams: TRzToolButton
+        AlignWithMargins = True
+        Left = 190
         Top = 0
         Width = 90
         Height = 76
@@ -788,7 +802,7 @@ object frmPawnMain: TfrmPawnMain
       end
       object btnStoreSettings: TRzToolButton
         AlignWithMargins = True
-        Left = 190
+        Left = 283
         Top = 0
         Width = 90
         Height = 76
@@ -801,7 +815,7 @@ object frmPawnMain: TfrmPawnMain
       end
       object RzSpacer1: TRzSpacer
         AlignWithMargins = True
-        Left = 283
+        Left = 376
         Top = 7
         Width = 14
         Height = 62
@@ -810,7 +824,7 @@ object frmPawnMain: TfrmPawnMain
       end
       object RzToolButton4: TRzToolButton
         AlignWithMargins = True
-        Left = 388
+        Left = 481
         Top = 0
         Width = 74
         Height = 76
@@ -823,7 +837,7 @@ object frmPawnMain: TfrmPawnMain
       end
       object RzToolButton20: TRzToolButton
         AlignWithMargins = True
-        Left = 465
+        Left = 558
         Top = 0
         Width = 74
         Height = 76
@@ -836,7 +850,7 @@ object frmPawnMain: TfrmPawnMain
       end
       object RzToolButton21: TRzToolButton
         AlignWithMargins = True
-        Left = 542
+        Left = 635
         Top = 0
         Width = 74
         Height = 76
@@ -849,7 +863,7 @@ object frmPawnMain: TfrmPawnMain
       end
       object RzToolButton22: TRzToolButton
         AlignWithMargins = True
-        Left = 619
+        Left = 712
         Top = 0
         Width = 74
         Height = 76
@@ -862,7 +876,7 @@ object frmPawnMain: TfrmPawnMain
       end
       object RzToolButton23: TRzToolButton
         AlignWithMargins = True
-        Left = 696
+        Left = 789
         Top = 0
         Width = 74
         Height = 76
@@ -874,7 +888,7 @@ object frmPawnMain: TfrmPawnMain
         OnClick = JewelStoneColor1Click
       end
       object btnShowGoldPrice: TRzToolButton
-        Left = 300
+        Left = 393
         Top = 0
         Width = 74
         Height = 76
@@ -889,21 +903,21 @@ object frmPawnMain: TfrmPawnMain
         OnClick = btnShowGoldPriceClick
       end
       object RzSpacer5: TRzSpacer
-        Left = 374
+        Left = 467
         Top = 7
         Width = 14
         Height = 62
         Grooved = True
       end
       object RzSpacer6: TRzSpacer
-        Left = 773
+        Left = 866
         Top = 7
         Width = 14
         Height = 62
         Grooved = True
       end
       object btnExportImages: TRzToolButton
-        Left = 787
+        Left = 880
         Top = 0
         Width = 82
         Height = 76

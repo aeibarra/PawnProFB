@@ -144,6 +144,7 @@ type
     RzToolButton3: TRzToolButton;
     ToolbarSettings: TRzToolbar;
     btnSelectPrinters: TRzToolButton;
+    btnLabelDesigner: TRzToolButton;
     btnLeadsOnlineFTPParams: TRzToolButton;
     btnStoreSettings: TRzToolButton;
     RzSpacer1: TRzSpacer;
@@ -186,6 +187,7 @@ type
     procedure FormCreate(Sender: TObject);
     procedure btnExitClick(Sender: TObject);
     procedure btnSelectPrintersClick(Sender: TObject);
+    procedure btnLabelDesignerClick(Sender: TObject);
     procedure btnLeadsOnlineFTPParamsClick(Sender: TObject);
     procedure btnStoreSettingsClick(Sender: TObject);
     procedure btnQuickExportClick(Sender: TObject);
@@ -230,7 +232,7 @@ var
 implementation
 
 Uses PawnSplash, PawnDM, SearchClient, PawnGlobal, Inventory, ReceiveStock, SellItems, EndOfDay, SaleTickets,
-  MaintenanceJewle, SetupBarcodePrinter,
+  MaintenanceJewle, SetupBarcodePrinter, LabelDesigner,
   BackupDB, TransactionList, ExportPoliceInformation,
   Report01, Report02, RepPurchases, GLbUtils, ReportExportTransactions,
   StoreSettings, LeadsOnlineSettings, ImagesStorageSettings,
@@ -875,6 +877,17 @@ begin
     frmSetupBarcodePrinter.Free;
   end;
 end;
+// Price tag designs (Docs/PriceTags_Plan.md).
+procedure TfrmPawnMain.btnLabelDesignerClick(Sender: TObject);
+begin
+  frmLabelDesigner := TfrmLabelDesigner.Create(Self);
+  try
+    frmLabelDesigner.ShowModal;
+  finally
+    FreeAndNil(frmLabelDesigner);
+  end;
+end;
+
 
 procedure TfrmPawnMain.btnShowGoldPriceClick(Sender: TObject);
 begin
