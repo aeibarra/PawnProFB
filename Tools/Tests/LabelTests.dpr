@@ -4,7 +4,8 @@
   (uLabelFields), designs and their JSON (uLabelDesign), the layout
   arithmetic and drawing (uLabelRender), and the designer's units, rulers and
   editor (uLabelUnits, uLabelRuler, uLabelEditor: label setup, then placing,
-  selecting, moving, resizing and removing elements). Run after any change to
+  selecting, moving, resizing and removing elements), and the printer's page
+  and fit warnings (uLabelPage). Run after any change to
   the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
@@ -21,7 +22,8 @@ uses
   uLabelRender in '..\..\uLabelRender.pas',
   uLabelUnits in '..\..\uLabelUnits.pas',
   uLabelRuler in '..\..\uLabelRuler.pas',
-  uLabelEditor in '..\..\uLabelEditor.pas';
+  uLabelEditor in '..\..\uLabelEditor.pas',
+  uLabelPage in '..\..\uLabelPage.pas';
 
 var
   Checks: Integer;
@@ -1284,6 +1286,127 @@ begin
   end;
 end;
 
+{ ---- printing: the printer's page (uLabelPage) ---- }
+
+function HasText(const AList: TArray<string>; const APart: string): Boolean;
+var
+  S: string;
+begin
+  for S in AList do
+    if Pos(APart, S) > 0 then
+      exit(True);
+  Result := False;
+end;
+
+procedure PageFromCaps;
+var
+  P: TLabelPage;
+begin
+  // An 80 mm receipt printer at 203 dpi: 72 mm printable, 4 mm in from the left.
+  P := LabelPageFromCaps('Epson', 203, 203, 640, 2374, 32, 0, 576, 2374);
+  CheckText(P.PrinterName, 'Epson', 'printer name');
+  Check(SameValue(P.PaperWidthMM, 80.08, 0.01), Format('paper width %g', [P.PaperWidthMM]));
+  Check(SameValue(P.PaperHeightMM, 297.04, 0.01), Format('paper height %g', [P.PaperHeightMM]));
+  Check(SameValue(P.PrintableLeftMM, 4.0, 0.01), Format('printable left %g', [P.PrintableLeftMM]));
+  CheckNum(P.PrintableTopMM, 0, 'printable top');
+  Check(SameValue(P.PrintableWidthMM, 72.07, 0.01), Format('printable width %g', [P.PrintableWidthMM]));
+  CheckInt(P.OffsetXDots, 32, 'offset in dots');
+  CheckText(DescribeLabelPage(P, luMM),
+            '203 dpi, paper 80.08 x 297.04 mm, printing from 4 mm on the left and 0 mm at the top',
+            'page described in mm');
+  CheckText(DescribeLabelPage(LabelPageFromCaps('X', 300, 600, 300, 600, 0, 0, 300, 600), luInch),
+            '300 x 600 dpi, paper 1 x 1 in, printing from 0 in on the left and 0 in at the top',
+            'page described in inches, dots not square');
+  P := LabelPageFromCaps('Broken', 0, 0, 100, 100, 0, 0, 100, 100);
+  CheckNum(P.PaperWidthMM, 0, 'no dpi: no size, no crash');
+end;
+
+procedure FitWarnings;
+var
+  D: TLabelDesign;
+  W: TArray<string>;
+  TagDots, TagHDots: Integer;
+begin
+  D := CreateSampleLabelDesign;   // 2.2 x 0.5 in
+  try
+    // A tag printer with the label's size, reaching the whole label.
+    TagDots := Round(SampleTagWidthMM / 25.4 * 203);
+    TagHDots := Round(SampleTagHeightMM / 25.4 * 203);
+    W := LabelFitWarnings(D, LabelPageFromCaps('Tag', 203, 203, TagDots, TagHDots, 0, 0, TagDots, TagHDots), luInch);
+    CheckInt(Length(W), 0, 'the right tag printer: no warnings');
+
+    // Paper a hair off (drivers round): still no warning.
+    W := LabelFitWarnings(D, LabelPageFromCaps('Tag', 203, 203, TagDots + 2, TagHDots + 2, 0, 0,
+                                               TagDots + 2, TagHDots + 2), luInch);
+    CheckInt(Length(W), 0, 'paper within half a millimetre: no warning');
+
+    // Print to PDF: Letter, reachable everywhere.
+    W := LabelFitWarnings(D, LabelPageFromCaps('PDF', 600, 600, 5100, 6600, 0, 0, 5100, 6600), luInch);
+    CheckInt(Length(W), 1, 'Letter paper: one warning');
+    Check(HasText(W, 'The paper set in the printer is 8.5 x 11 in and the label 2.2 x 0.5 in'),
+          'Letter paper: says both sizes');
+
+    // The 80 mm receipt printer: other paper, and 4 mm on the left out of reach.
+    W := LabelFitWarnings(D, LabelPageFromCaps('Epson', 203, 203, 640, 2374, 32, 0, 576, 2374), luMM);
+    CheckInt(Length(W), 2, 'receipt printer: two warnings');
+    Check(HasText(W, '4 mm on the left'), 'receipt printer: the left 4 mm');
+    Check(not HasText(W, 'on the right'), 'receipt printer: nothing cut on the right');
+
+    // A label wider than the reachable part, and margins all round.
+    D.WidthMM := 100;
+    D.HeightMM := 30;
+    W := LabelFitWarnings(D, LabelPageFromCaps('Laser', 300, 300, 1181, 354, 50, 50, 1081, 254), luMM);
+    Check(HasText(W, '4.23 mm on the left'), 'margins: left');
+    Check(HasText(W, '4.23 mm at the top'), 'margins: top');
+    Check(HasText(W, '4.24 mm on the right'), 'margins: right');
+    Check(HasText(W, '4.26 mm at the bottom'), 'margins: bottom');
+    Check(not HasText(W, 'The paper set'), 'paper of the label''s size: no paper warning');
+
+    W := LabelFitWarnings(D, LabelPageFromCaps('Odd', 300, 150, 1181, 177, 0, 0, 1181, 177), luMM);
+    Check(HasText(W, 'not square (300 x 150 dpi)'), 'dots not square');
+  finally
+    D.Free;
+  end;
+end;
+
+// The test print's frame: black, inside the label's edge, as thick as asked.
+procedure EdgeFrame;
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  S: TLabelScale;
+  R: TRect;
+  W: Integer;
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  try
+    D.WidthMM := 30;
+    D.HeightMM := 10;
+    Bmp.PixelFormat := pf24bit;
+    Bmp.SetSize(300, 120);
+    Bmp.Canvas.Brush.Color := clFuchsia;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    S := LabelScale(203, 1, Point(10, 10));     // a label printer's dots
+    R := LabelRect(S, D);
+    W := S.ToPixels(0.2);
+    CheckInt(W, 2, '0.2 mm at 203 dpi is 2 dots');
+
+    DrawLabel(Bmp.Canvas, D, nil, S, []);
+    CheckInt(Bmp.Canvas.Pixels[R.Left, R.Top], clWhite, 'no frame asked: the corner is white');
+
+    DrawLabel(Bmp.Canvas, D, nil, S, [ldoEdgeFrame]);
+    CheckInt(Bmp.Canvas.Pixels[R.Left, R.Top], clBlack, 'frame: the corner');
+    CheckInt(Bmp.Canvas.Pixels[R.Left + W - 1, R.Top + 20], clBlack, 'frame: the left side, full width');
+    CheckInt(Bmp.Canvas.Pixels[R.Left + W, R.Top + 20], clWhite, 'frame: no thicker than asked');
+    CheckInt(Bmp.Canvas.Pixels[R.Right - 1, R.Bottom - 1], clBlack, 'frame: the far corner, inside');
+    CheckInt(Bmp.Canvas.Pixels[R.Right, R.Top + 20], clFuchsia, 'frame: nothing outside the label');
+  finally
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -1316,6 +1439,9 @@ begin
     EditorTypedBounds;
     HandleDrawing;
     EditorFit;
+    PageFromCaps;
+    FitWarnings;
+    EdgeFrame;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do

@@ -11,6 +11,8 @@
   Step 2c: the selected element is resized with its handles, and its exact
   position and size can be typed in the Selected box; a double-click fits
   its box to its text again.
+  Early print test (step 3's start): Test Print prints the label to this
+  PC's item tag printer, with a thin frame on its edge to measure it.
 
   The screen holds no label logic of its own:
     - uLabelEditor owns the design being edited and makes every change;
@@ -37,6 +39,7 @@ type
     btnNew: TButton;
     btnSave: TButton;
     btnDelete: TButton;
+    btnTestPrint: TButton;
     btnAddSample: TButton;
     lblZoom: TLabel;
     cbZoom: TComboBox;
@@ -88,6 +91,7 @@ type
     procedure btnNewClick(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
     procedure btnDeleteClick(Sender: TObject);
+    procedure btnTestPrintClick(Sender: TObject);
     procedure btnAddSampleClick(Sender: TObject);
     procedure edNameExit(Sender: TObject);
     procedure edSizeExit(Sender: TObject);
@@ -115,6 +119,7 @@ type
     FFields: TArray<TLabelFieldInfo>;   // the field list, in lbFields' order
     FValues: TLabelValues;     // the item shown, or the sample values
     FItemText: string;         // what the status line says about FValues
+    FItemCode: string;         // the item shown; '' = the sample values
     FZoom: Double;
     FUnit: TLabelUnit;
     // A mouse drag on the label.
@@ -169,7 +174,7 @@ implementation
 {$R *.dfm}
 
 uses
-  PawnDM, uPawnDialogs, uLabelItemData, uLabelRuler;
+  PawnDM, uPawnDialogs, uPrinting, uLabelItemData, uLabelRuler, uLabelPage, uLabelPrint;
 
 const
   IniSection = 'LabelDesigner';                 // per-user settings
@@ -406,6 +411,58 @@ begin
       end;
     end;
   LoadDesignList(DesignNo);
+end;
+
+{ ---- printing ---- }
+
+{ One label, with the values on screen, on this PC's item tag printer. The
+  confirmation says what the printer offers and warns about what won't work
+  (another paper size, parts it can't reach) before a label is used. }
+procedure TfrmLabelDesigner.btnTestPrintClick(Sender: TObject);
+var
+  Target: TPrintTarget;
+  Page: TLabelPage;
+  Msg, Values, Warning: string;
+  Warnings: TArray<string>;
+begin
+  if not FEditor.HasDesign or not ApplyPendingEdits then
+    exit;
+  if not GetPrintTarget(pdPriceTag, Target, Self) then
+    exit;   // it said what to set up
+  if not ReadLabelPage(Target.PrinterName, Page) then
+    begin
+      PawnWarn(Format('The printer "%s" is not installed on this PC.', [Target.PrinterName]),
+               'Test Print', Self);
+      exit;
+    end;
+
+  if FItemCode = '' then
+    Values := 'the sample values'
+  else
+    Values := Format('item %s', [FItemCode]);
+  Msg := Format('Print a test label of "%s" with %s on "%s"?'#13#10#13#10 +
+                'It has a thin frame on the label''s edge: it should measure %s, ' +
+                'with its top-left corner at the paper''s top-left corner.'#13#10#13#10 +
+                'The printer: %s.',
+                [FEditor.Design.Name, Values, Target.PrinterName,
+                 LabelSizeText(FEditor.Design.WidthMM, FEditor.Design.HeightMM, FUnit),
+                 DescribeLabelPage(Page, FUnit)]);
+  Warnings := LabelFitWarnings(FEditor.Design, Page, FUnit);
+  if Warnings <> nil then
+    begin
+      Msg := Msg + #13#10#13#10'Watch out:';
+      for Warning in Warnings do
+        Msg := Msg + #13#10'- ' + Warning;
+    end;
+  if not PawnConfirm(Msg, 'Test Print', Self) then
+    exit;
+
+  Screen.Cursor := crHourGlass;
+  try
+    PrintLabel(Target.PrinterName, FEditor.Design, FValues, True);
+  finally
+    Screen.Cursor := crDefault;
+  end;
 end;
 
 { ---- saving ---- }
@@ -889,6 +946,7 @@ begin
   if Code = '' then
     begin
       SetValues(CreateSampleLabelValues, SampleItemText);
+      FItemCode := '';
       exit;
     end;
 
@@ -901,6 +959,7 @@ begin
       exit;
     end;
   SetValues(Values, Format('Item %s.', [Code]));
+  FItemCode := Code;
 end;
 
 procedure TfrmLabelDesigner.edItemKeyPress(Sender: TObject; var Key: Char);
@@ -918,6 +977,7 @@ procedure TfrmLabelDesigner.UpdateButtons;
 begin
   btnSave.Enabled := FEditor.HasDesign and FEditor.Modified;
   btnDelete.Enabled := FEditor.HasDesign;
+  btnTestPrint.Enabled := FEditor.HasDesign;
   lbFields.Enabled := FEditor.HasDesign;
   if not FEditor.HasDesign then
     Caption := DialogTitle

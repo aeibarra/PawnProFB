@@ -85,7 +85,8 @@ type
   TLabelDrawOption = (
     ldoLabelOutline,     // the label's edge (screen only: paper has its own)
     ldoElementFrames,    // a dotted box around each element (designer only)
-    ldoEmptyFieldNames); // a field with no value shows its name in grey (designer only)
+    ldoEmptyFieldNames,  // a field with no value shows its name in grey (designer only)
+    ldoEdgeFrame);       // a thin black frame just inside the label's edge (test prints)
   TLabelDrawOptions = set of TLabelDrawOption;
 
 { Draws ADesign with AValues. The label is filled white and nothing is drawn
@@ -284,6 +285,23 @@ begin
   ACanvas.Rectangle(R);
 end;
 
+// Four bars inside the label's edge, filled, so the line is exactly as thick
+// as asked and never outside the label.
+procedure DrawEdgeFrame(ACanvas: TCanvas; const ALabelR: TRect; const AScale: TLabelScale);
+const
+  EdgeFrameMM = 0.2;
+var
+  W: Integer;
+begin
+  W := Max(1, AScale.ToPixels(EdgeFrameMM));
+  ACanvas.Brush.Style := bsSolid;
+  ACanvas.Brush.Color := clBlack;
+  ACanvas.FillRect(Rect(ALabelR.Left, ALabelR.Top, ALabelR.Right, ALabelR.Top + W));
+  ACanvas.FillRect(Rect(ALabelR.Left, ALabelR.Bottom - W, ALabelR.Right, ALabelR.Bottom));
+  ACanvas.FillRect(Rect(ALabelR.Left, ALabelR.Top, ALabelR.Left + W, ALabelR.Bottom));
+  ACanvas.FillRect(Rect(ALabelR.Right - W, ALabelR.Top, ALabelR.Right, ALabelR.Bottom));
+end;
+
 procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValues;
   const AScale: TLabelScale; AOptions: TLabelDrawOptions);
 var
@@ -314,6 +332,9 @@ begin
     if ldoElementFrames in AOptions then
       for E in ADesign.Elements do
         DrawElementFrame(ACanvas, E, AScale);
+
+    if ldoEdgeFrame in AOptions then
+      DrawEdgeFrame(ACanvas, LabelR, AScale);
   finally
     RestoreDC(ACanvas.Handle, SavedDC);
     // RestoreDC put the old GDI objects back behind TCanvas's back: make it

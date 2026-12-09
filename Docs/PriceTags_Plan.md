@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test is next.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test is built and printed on the Epson 2026-12-09 (size right; the paper's corner 1.6 mm off the driver's), to commit.
 
 ## Goal
 
@@ -58,7 +58,8 @@ All label units start with `uLabel` so they sort together.
 | `uLabelRuler.pas` | The designer's rulers: where the ticks go (plain arithmetic) and drawing them | Units, render, `Vcl.Graphics` | Database, forms |
 | `uLabelEditor.pas` | `TLabelDesignEditor`: the design being edited, its saved number and whether it has unsaved changes. Every change goes through it and fires `OnChange` (undo hooks in here later) | Design | VCL, database |
 | `LabelDesigner.pas/.dfm` | `TfrmLabelDesigner`: the designer screen | All of the above | SQL |
-| `uLabelPrint.pas` (step 3) | Prints designs for a list of items to the tag printer, one label per page | Render, item data, `uPrinting` | Forms |
+| `uLabelPage.pas` | The printer's page (dpi, paper, the part it can reach) and what won't fit, in words for the store | Design, units | VCL, printer, database |
+| `uLabelPrint.pas` (started in the early print test) | Prints designs to the tag printer, one label per page | Render, page, `uPrinting` | Forms |
 | `uLabelQueue.pas` (step 4) | What needs a tag; writes the print log | `DM.ConnFB` | Drawing |
 
 ### Element kinds (first version)
@@ -265,12 +266,56 @@ Decisions made while building:
 
 **Early print test** after 2c: print a design to the Epson TM-T20IV or to "Microsoft Print to PDF" at the label's size. That catches size and position problems early. The 80 mm receipts once printed about 7 mm off-centre through a driver, cause never proven.
 
+### Early print test built (2026-12-09)
+
+- **Test Print** in the designer's top bar prints one label, with the values on screen (sample or the item shown), to this PC's **item tag printer** (Printer Settings, `GetPrintTarget(pdPriceTag)`). For this test, the tag printer is set to the Epson or to Microsoft Print to PDF.
+- Before printing, a confirmation gives the printer's facts and warns about what won't work, so no label is wasted:
+  - the facts: dots per inch, the paper size set in the driver, where on the paper it can start printing;
+  - the warnings: paper of another size than the label; parts of the label the printer can't reach, and how much on which side; dots that aren't square.
+- The test label has a **thin black frame just inside its edge** (0.2 mm; `ldoEdgeFrame`). It shows the printed size and where the label landed; a frame cut off on one side means the print is shifted.
+- Code: `uLabelPage` (page facts and warnings, no printer: console-tested), `uLabelPrint` (`ReadLabelPage`, `PrintLabel`), `uPrinting.SelectPrinter` made public. `RunLabelTests.ps1`: 1478 checks pass.
+
+Decisions made while building:
+
+- **The label's top-left corner goes at the paper's top-left corner**, as on a tag printer whose paper is the label. The drawing starts at minus the driver's unprintable offset (`PHYSICALOFFSETX/Y`), so a printer that can't reach its paper's edge loses that strip; the warning says how much. The label is never quietly moved to where the printer can reach: that would hide a wrong setup.
+- **The driver's default settings are used** (`SelectPrinter`, a fresh default device mode). On a tag printer the store sets its label stock in Windows once. Setting the paper size from the design (`DEVMODE` custom size) is left for step 3, after seeing what the borrowed tag printers' drivers accept.
+- **Print to PDF's Save As can be cancelled**: nothing prints, no error (`TPrinter.BeginDoc` leaves `Printing` False).
+- The paper counts as the label's size within 0.5 mm; less than 0.1 mm out of reach isn't mentioned.
+- `PriceTagDesigned` stays False: Printer Settings still says tag printing isn't built, which is true for the Items screen.
+
+### Early print test: tests
+
+Setup: Settings → **Printer Settings** → set the **item tag printer** to **Microsoft Print to PDF** (later to the Epson TM-T20IV).
+
+1. Before setting it up: **Test Print** → "Item price tag: nothing was printed. No item tag printer is set up on this PC."
+2. With Print to PDF, on the sample design: **Test Print** → the confirmation says 600 dpi, paper 8.5 x 11 in, printing from 0 in, and warns that the paper is 8.5 x 11 in and the label 2.2 x 0.5 in. **No** → nothing prints.
+3. **Yes** → Save As → save the PDF. Open it at 100 % (or print it on paper): a thin frame at the page's top-left corner, **2.2 x 0.5 in (55.9 x 12.7 mm)**, with $1,250 / 062086 on the left wing and 14K / 3.5 g on the right, laid out as on screen.
+4. Test Print again and **Cancel** the Save As → nothing happens, no error.
+5. Show a real item, then Test Print → the confirmation says "with item ...", and its values print.
+6. Make a design in millimetres, say 50 x 25 mm, with a few fields; print it to PDF → the frame measures 50 x 25 mm.
+7. Set the tag printer to the **Epson TM-T20IV**. Test Print → the confirmation gives its dots per inch, its paper, and how far in from the left it starts printing, with a warning about the strip it can't reach. Print → the label at the top of the roll, the left strip missing as warned. Measure the frame's height (12.7 mm) and the printed width (55.9 mm minus the warned strip). Note how much paper it feeds and whether it cuts.
+
+Tell me the measurements, where the frame landed, and anything odd: they decide how step 3 handles paper size and position.
+
+### Early print test: results (2026-12-09)
+
+Epson TM-T20IV, 80 mm roll, the sample design (2.2 x 0.5 in). Measured from a photo, to about 0.3 mm. The scale comes from the paper's own width and the frame's height; the tape lay higher than the paper and read about 3 % large.
+
+- **Size: right.** From the first printed dot to the frame's right line: 51.7 mm, which is 55.8 mm minus the 4 mm strip the driver reports. The frame is 12.5 mm high between the centres of its lines (12.7 mm outside). "Yel" and "$1," fell in the strip, as the warning said.
+- **The driver's offset is applied:** the drawing starts 4 mm before the first dot, as the driver reports.
+- **The driver's corner is not the paper's:** the head's first dot is about 2.4 mm from the paper's left edge, not 4 mm. So the whole label landed about 1.6 mm to the left (its right line 54.1 mm from the paper's edge instead of 55.8). That is where this roll sits under the head. Software can't see it.
+- **Top:** about 10.9 mm of blank paper before the label, the distance from this receipt printer's head to its cutter. **Bottom:** cut about 1.5 mm after the label. A tag printer that feeds by the gap between labels works differently.
+
+**Microsoft Print to PDF** (600 dpi), the same design, read from the PDF's own drawing commands: the label's corner exactly at the page's corner, 300 dots high (0.5 in exactly), 1316 dots wide. That is a 55.7 mm wide design; 2.2 in would be 1320 dots. The frame is 5 dots (0.21 mm). So the drawing is exact where the printer can reach its paper's corner.
+
+For step 3: a printer's real corner can differ from what its driver reports. A per-printer **position adjustment** (left and top, in mm) is probably needed. Confirm on the borrowed tag printers before building it.
+
 ## Step 3: printing
 
-- `uLabelPrint` through `uPrinting` (`pdPriceTag`, the PC's item tag printer); `PriceTagDesigned` becomes True.
-- One label per page. Warn when the driver's paper size doesn't match the design's size.
-- Account for the printer's unprintable margin (`GetDeviceCaps` physical offset).
-- Test Print in the designer with a chosen item.
+- `uLabelPrint` through `uPrinting` (`pdPriceTag`, the PC's item tag printer); `PriceTagDesigned` becomes True. (Started in the early print test: one label, Test Print, the warnings and the unprintable margin are done.)
+- One label per page.
+- Decide: set the paper size from the design (`DEVMODE` custom size), or ask the store to set the label stock in the driver, after trying the borrowed printers' drivers.
+- Decide: a per-printer position adjustment (left and top, in mm), set with the framed test label. The Epson printed 1.6 mm left of where its driver said (early print test results). Build it if the tag printers are off too.
 - Test on every borrowed printer; record model, driver, dpi, label stock and result in a table here.
 
 ## Step 4: label queue

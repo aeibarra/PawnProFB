@@ -137,6 +137,11 @@ function ReceiptButtonImage(Doc: TPrintDoc): integer;
   silently go to whatever printer Windows or ReportBuilder falls back to. }
 function GetPrintTarget(Doc: TPrintDoc; out T: TPrintTarget; Parent: TWinControl = nil): boolean;
 
+{ Makes PrinterName the VCL Printer with the driver's default settings (so no
+  tray or paper is left over from an earlier print), then picks BinName's
+  tray when given. False when the printer is not installed. }
+function SelectPrinter(const PrinterName, BinName: string): boolean;
+
 { A one-page test print naming the printer and what it is used for, on its
   default tray (never a tray of pre-printed forms). }
 procedure PrintTestPage(const PrinterName, UsedFor: string; Parent: TWinControl = nil);
@@ -440,9 +445,6 @@ begin
     end;
 end;
 
-{ Makes PrinterName the VCL Printer with the driver's default settings (so no
-  tray is left over from an earlier print), then picks BinName's tray when
-  given. False when the printer is not installed. }
 function SelectPrinter(const PrinterName, BinName: string): boolean;
 var
   Idx, I, Count: integer;

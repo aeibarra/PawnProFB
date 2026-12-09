@@ -7,7 +7,7 @@ object frmLabelDesigner: TfrmLabelDesigner
   ClientWidth = 1240
   Color = clBtnFace
   Constraints.MinHeight = 480
-  Constraints.MinWidth = 1016
+  Constraints.MinWidth = 1100
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
   Font.Height = -15
@@ -37,7 +37,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       Caption = 'Design:'
     end
     object lblZoom: TLabel
-      Left = 832
+      Left = 926
       Top = 18
       Width = 39
       Height = 20
@@ -79,22 +79,31 @@ object frmLabelDesigner: TfrmLabelDesigner
       TabOrder = 3
       OnClick = btnDeleteClick
     end
+    object btnTestPrint: TButton
+      Left = 626
+      Top = 12
+      Width = 100
+      Height = 32
+      Caption = 'Test Print'
+      TabOrder = 4
+      OnClick = btnTestPrintClick
+    end
     object btnAddSample: TButton
-      Left = 640
+      Left = 740
       Top = 12
       Width = 170
       Height = 32
       Caption = 'Add Sample Design'
-      TabOrder = 4
+      TabOrder = 5
       OnClick = btnAddSampleClick
     end
     object cbZoom: TComboBox
-      Left = 880
+      Left = 974
       Top = 14
       Width = 84
       Height = 28
       Style = csDropDownList
-      TabOrder = 5
+      TabOrder = 6
       OnChange = cbZoomChange
       Items.Strings = (
         '100 %'
