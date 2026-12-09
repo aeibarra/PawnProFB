@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1 and step 2a tested and committed 2026-12-09 on branch `feature/price-tags`; 2b in progress.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c in progress.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Today the stores design and print their tags in separate label software, either 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a done 2026-12-09 |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a, 2b done 2026-12-09 |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -187,6 +187,40 @@ Decisions made while building:
 10. Rename Ring tag to the sample's name, Save → "There is already a label design named ..."; it stays unsaved.
 11. **Delete** Ring tag → asks → gone, the first remaining design opens. Delete every design → "No label designs yet..." and the boxes empty and greyed. **New** from there → a 2.2 x 0.5 in label.
 12. Show an item (step 1 test 5) still works, and the item stays when switching designs.
+
+### 2b built (2026-12-09, tested by the user the same day)
+
+- The **field list** is on the left. Drag a field onto the label (it lands centred where it is let go) or double-click it (it lands in the middle of the label).
+- **Selecting:** a click selects the element under the mouse (a blue frame; its name shows in the **Selected** box on the right). A click on empty space selects nothing.
+- **Moving:** drag with the mouse, or the arrow keys (0.1 mm; with Shift, 1 mm) while the label has the focus. **Removing:** the Delete key, or **Remove** in the Selected box.
+- Code: `TLabelDesignEditor` gained `Select`, `ElementAt`, `AddField`, `MoveSelectedTo` / `MoveSelectedBy`, `DeleteSelected`; `TLabelDesign.ElementAt`; in `uLabelRender` `ToMMX` / `ToMMY` (pixel to millimetres), `DrawSelection`, `MeasureLabelText` and the `ldoEmptyFieldNames` option; `LabelFieldCaption` in `uLabelFields`.
+- `RunLabelTests.ps1`: 1276 checks pass.
+
+Decisions made while building:
+
+- **A new field** uses the default font (Arial 8, left-aligned). Its box fits the field's sample value plus 1 mm across and 0.4 mm down, rounded up to a tenth of a millimetre, never bigger than the label.
+- **Elements stay on the label:** a drop, a drag or an arrow key never puts any part of one past the edge. One left partly off by making the label smaller is cut until it is moved, then it comes back on.
+- **A drag moves in 0.1 mm steps from where the element was**, and only after the mouse has moved 3 pixels: a click never moves anything by accident.
+- **Where elements overlap, a click keeps the selected one**, so it can be dragged out from under another.
+- **A field with no value for the item shown shows its name in grey**, on screen only: nothing prints there. Otherwise an empty field would be an invisible box.
+- **The screen opens maximized**: the field list, the label and the properties need the room.
+- Each mouse move of a drag is its own change for now; undo (2h) will make one drag one step.
+- Fixed on the way (found reading the code, not seen in testing): a change made while the canvas was scrolled (at 800 %) could put the label back at the top-left, out of step with the scroll bars. Dragging at 800 % would have hit it all the time.
+
+### 2b tests
+
+1. Open the Label Designer → it fills the screen; the field list is on the left; the Selected box says "Nothing selected".
+2. Drag **Description** onto the label's blank tail → "Yellow Gold Ring" appears where it was dropped, with a blue frame; Selected: Description; the title gets a `*`.
+3. Double-click **Store name** → it appears in the middle of the label, selected.
+4. Drag it around → it moves in small steps and stops at the label's edges. Save, then just click an element without moving → no `*`.
+5. Arrow keys → it moves 0.1 mm a press (watch the rulers); Shift + arrows → 1 mm. The arrows don't jump to another control.
+6. Click empty space → nothing selected; Remove is greyed.
+7. Drag one field over another, then click where they overlap → the selected one stays selected and can be dragged out.
+8. Select one and press **Delete** → gone. Select another and click **Remove** → gone. Delete in the Name box still just deletes text.
+9. Show a real item with no brand (step 1 test 5), add **Brand** → its box shows "Brand" in grey.
+10. Save, close, reopen → the fields are where they were left.
+11. Zoom 800 %, scroll right, move an element → the canvas doesn't jump.
+12. Make the label narrower so a field is partly off → it is cut at the edge; press an arrow key on it → it comes fully back on the label.
 
 **Early print test** after 2c: print a design to the Epson TM-T20IV or to "Microsoft Print to PDF" at the label's size. That catches size and position problems early. The 80 mm receipts once printed about 7 mm off-centre through a driver, cause never proven.
 

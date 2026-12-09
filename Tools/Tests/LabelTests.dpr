@@ -3,7 +3,8 @@
 { Price tags (Docs/PriceTags_Plan.md): the field list and value formatting
   (uLabelFields), designs and their JSON (uLabelDesign), the layout
   arithmetic and drawing (uLabelRender), and the designer's units, rulers and
-  editor (uLabelUnits, uLabelRuler, uLabelEditor). Run after any change to
+  editor (uLabelUnits, uLabelRuler, uLabelEditor: label setup, then placing,
+  selecting, moving and removing elements). Run after any change to
   the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
@@ -675,6 +676,291 @@ begin
   CheckText(UniqueDesignName(' New label ', ['New label ']), 'New label 2', 'trims');
 end;
 
+{ ---- designer: placing elements (2b) ---- }
+
+procedure FieldCaptions;
+begin
+  CheckText(LabelFieldCaption(LabelFieldPrice), 'Price', 'price caption');
+  CheckText(LabelFieldCaption('item_number'), 'Item number', 'caption ignores case');
+  CheckText(LabelFieldCaption('NO_SUCH_FIELD'), 'NO_SUCH_FIELD', 'unknown field: its id');
+end;
+
+procedure ScaleBack;
+var
+  S: TLabelScale;
+  MM: Double;
+const
+  Lengths: array[0..3] of Double = (0, 1.5, 12.7, 55.88);
+begin
+  S := LabelScale(96, 4, Point(34, 20));
+  CheckNum(S.ToMMX(34), 0, 'origin x back to 0');
+  CheckNum(S.ToMMY(20), 0, 'origin y back to 0');
+  for MM in Lengths do
+    begin
+      Check(Abs(S.ToMMX(S.ToX(MM)) - MM) <= 0.5 / S.PixelsPerMM, Format('x %g mm there and back', [MM]));
+      Check(Abs(S.ToMMY(S.ToY(MM)) - MM) <= 0.5 / S.PixelsPerMM, Format('y %g mm there and back', [MM]));
+    end;
+  Check(S.ToMMX(0) < 0, 'left of the label is negative');
+end;
+
+procedure HitTest;
+var
+  D: TLabelDesign;
+begin
+  D := CreateSampleLabelDesign;   // price, item number on the left; karat, weight on the right
+  try
+    CheckInt(D.ElementAt(5, 3, 0), 0, 'on the price');
+    CheckInt(D.ElementAt(5, 9, 0), 1, 'on the item number');
+    CheckInt(D.ElementAt(SampleTagWidthMM - 5, 9, 0), 3, 'on the weight');
+    CheckInt(D.ElementAt(28, 6, 0), -1, 'on the blank tail');
+    CheckInt(D.ElementAt(0.5, 3, 0), -1, 'just left of the price');
+    CheckInt(D.ElementAt(0.5, 3, 0.5), 0, 'just left of the price, within the tolerance');
+    D.AddText('Over', 0, 0, 20, 12.7);
+    CheckInt(D.ElementAt(5, 3, 0), 4, 'the one on top wins');
+    CheckInt(D.ElementAt(-1, -1, 0), -1, 'off the label');
+  finally
+    D.Free;
+  end;
+end;
+
+procedure Snapping;
+begin
+  CheckNum(SnapToGrid(0), 0, 'snap 0');
+  CheckNum(SnapToGrid(0.04), 0, 'snap 0.04');
+  CheckNum(SnapToGrid(0.06), 0.1, 'snap 0.06');
+  CheckNum(SnapToGrid(0.33), 0.3, 'snap 0.33');
+  CheckNum(SnapToGrid(1.26), 1.3, 'snap 1.26');
+  CheckNum(SnapToGrid(-0.07), -0.1, 'snap -0.07');
+end;
+
+procedure EditorElements;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E: TLabelElement;
+  Raised: Boolean;
+  i, Before: Integer;
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    CheckInt(Ed.SelectedIndex, -1, 'no design: nothing selected');
+    Check(Ed.Selected = nil, 'no design: no selected element');
+    CheckInt(Ed.ElementAt(1, 1, 0), -1, 'no design: nothing to hit');
+    Check(Ed.AddField(LabelFieldPrice, 1, 1, 5, 3) = nil, 'no design: nothing added');
+    Ed.MoveSelectedBy(1, 1);
+    Ed.DeleteSelected;
+    CheckInt(Counter.Count, 0, 'no design: no events');
+
+    Ed.Open(CreateSampleLabelDesign, 1);
+    Counter.Count := 0;
+
+    // Selecting is not a change to the design.
+    Ed.Select(2);
+    CheckInt(Ed.SelectedIndex, 2, 'select');
+    Check(Ed.Selected = Ed.Design.Elements[2], 'selected element');
+    Check(not Ed.Modified, 'select: nothing to save');
+    CheckInt(Counter.Count, 1, 'select: one event');
+    Ed.Select(2);
+    CheckInt(Counter.Count, 1, 'same selection: no event');
+    Ed.Select(99);
+    CheckInt(Ed.SelectedIndex, -1, 'no such element: nothing selected');
+    CheckInt(Counter.Count, 2, 'deselect: one event');
+    Ed.Select(-1);
+    CheckInt(Counter.Count, 2, 'still nothing: no event');
+
+    // The selected element wins where elements overlap.
+    Ed.Design.AddText('Over', 0, 0, 20, 12.7);     // index 4, over the price
+    CheckInt(Ed.ElementAt(5, 3, 0), 4, 'nothing selected: the one on top');
+    Ed.Select(0);
+    CheckInt(Ed.ElementAt(5, 3, 0), 0, 'the selected one, though under');
+    CheckInt(Ed.ElementAt(SampleTagWidthMM - 5, 9, 0), 3, 'elsewhere: what is there');
+    Ed.Select(4);
+    Ed.DeleteSelected;
+    CheckInt(Ed.Design.Elements.Count, 4, 'delete: one fewer');
+    CheckInt(Ed.SelectedIndex, -1, 'delete: nothing selected');
+    Check(Ed.Modified, 'delete: to save');
+    Ed.MarkSaved(1);
+    Counter.Count := 0;
+    Ed.DeleteSelected;
+    CheckInt(Counter.Count, 0, 'delete with nothing selected: no event');
+
+    // Adding a field.
+    Raised := False;
+    try
+      Ed.AddField('NO_SUCH_FIELD', 10, 5, 5, 3);
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, 'unknown field: refused');
+    CheckInt(Ed.Design.Elements.Count, 4, 'unknown field: nothing added');
+    CheckInt(Counter.Count, 0, 'unknown field: no event');
+    Check(not Ed.Modified, 'unknown field: nothing to save');
+
+    E := Ed.AddField('price', 20, 6, 10, 3.2);
+    CheckText(E.FieldId, LabelFieldPrice, 'added: the field''s own id');
+    Check(E.Kind = lekField, 'added: a field');
+    CheckNum(E.WidthMM, 11, 'added: text width + room');
+    CheckNum(E.HeightMM, 3.6, 'added: text height + room');
+    CheckNum(E.LeftMM, 14.5, 'added: centred across');
+    CheckNum(E.TopMM, 4.2, 'added: centred down');
+    CheckText(E.FontName, DefaultLabelFontName, 'added: default font');
+    Check(SameValue(E.FontSize, DefaultLabelFontSize), 'added: default size');
+    CheckInt(Ed.SelectedIndex, 4, 'added: selected');
+    Check(Ed.Modified, 'added: to save');
+    CheckInt(Counter.Count, 1, 'added: one event');
+
+    E := Ed.AddField(LabelFieldKarat, 10, 5, 10.01, 3.2);
+    CheckNum(E.WidthMM, 11.1, 'sizes round up to a tenth');
+    E := Ed.AddField(LabelFieldKarat, 0, 0, 10, 3.2);
+    Check((E.LeftMM = 0) and (E.TopMM = 0), 'dropped on the corner: stays on the label');
+    E := Ed.AddField(LabelFieldKarat, 100, 100, 10, 3.2);
+    CheckNum(E.LeftMM, SampleTagWidthMM - 11, 'dropped past the edge: at the right edge');
+    CheckNum(E.TopMM, SampleTagHeightMM - 3.6, 'dropped past the edge: at the bottom');
+    E := Ed.AddField(LabelFieldDescription, 10, 5, 200, 50);
+    CheckNum(E.WidthMM, SampleTagWidthMM, 'long text: no wider than the label');
+    CheckNum(E.HeightMM, SampleTagHeightMM, 'tall text: no taller than the label');
+    Check((E.LeftMM = 0) and (E.TopMM = 0), 'label-sized: at the corner');
+    E := Ed.AddField(LabelFieldKarat, 10, 5, 0, 0);
+    CheckNum(E.WidthMM, LabelMinElementSizeMM, 'empty text: smallest width');
+    CheckNum(E.HeightMM, LabelMinElementSizeMM, 'empty text: smallest height');
+    CheckInt(Ed.SelectedIndex, Ed.Design.Elements.Count - 1, 'the last added is selected');
+
+    // Moving.
+    E := Ed.AddField(LabelFieldWeight, 20, 6, 10, 3.2);    // 11 x 3.6
+    Counter.Count := 0;
+    Ed.MoveSelectedTo(1, 1);
+    CheckNum(E.LeftMM, 1, 'moved across');
+    CheckNum(E.TopMM, 1, 'moved down');
+    CheckInt(Counter.Count, 1, 'move: one event');
+    Ed.MoveSelectedTo(1, 1);
+    CheckInt(Counter.Count, 1, 'same place: no event');
+    Ed.MoveSelectedBy(LabelNudgeMM, 0);
+    CheckNum(E.LeftMM, 1.1, 'nudged');
+    for i := 1 to 10 do
+      Ed.MoveSelectedBy(LabelNudgeMM, LabelNudgeMM);
+    CheckNum(E.LeftMM, 2.1, 'ten nudges: no drift across');
+    CheckNum(E.TopMM, 2, 'ten nudges: no drift down');
+    Ed.MoveSelectedTo(-5, -5);
+    Check((E.LeftMM = 0) and (E.TopMM = 0), 'not past the top-left corner');
+    Ed.MoveSelectedTo(1000, 1000);
+    CheckNum(E.LeftMM, SampleTagWidthMM - 11, 'not past the right edge');
+    CheckNum(E.TopMM, SampleTagHeightMM - 3.6, 'not past the bottom');
+    Before := Counter.Count;
+    Ed.MoveSelectedBy(LabelBigNudgeMM, LabelBigNudgeMM);
+    CheckInt(Counter.Count, Before, 'pushed against the corner: no event');
+
+    Ed.Select(-1);
+    Before := Counter.Count;
+    Ed.MoveSelectedBy(1, 1);
+    CheckInt(Counter.Count, Before, 'nothing selected: no move');
+
+    // Opening and closing clear the selection.
+    Ed.Select(0);
+    Ed.Open(CreateSampleLabelDesign, 2);
+    CheckInt(Ed.SelectedIndex, -1, 'open: nothing selected');
+    Ed.Select(0);
+    Ed.Close;
+    CheckInt(Ed.SelectedIndex, -1, 'close: nothing selected');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
+procedure Measuring;
+var
+  W1, H1, W2, H2: Double;
+begin
+  MeasureLabelText('Arial', 8, False, 'iiii', W1, H1);
+  MeasureLabelText('Arial', 8, False, 'WWWW', W2, H2);
+  Check(W2 > W1, 'wide letters measure wider');
+  CheckNum(H1, H2, 'line height does not depend on the text');
+  Check((H1 > 2.5) and (H1 < 4.5), Format('8 pt line is about 3 mm: %g', [H1]));
+  MeasureLabelText('Arial', 16, False, 'WWWW', W1, H1);
+  Check((H1 / H2 > 1.8) and (H1 / H2 < 2.2), 'twice the size, twice the height');
+  Check((W1 / W2 > 1.8) and (W1 / W2 < 2.2), 'twice the size, twice the width');
+  MeasureLabelText('Arial', 8, True, 'Price', W1, H1);
+  MeasureLabelText('Arial', 8, False, 'Price', W2, H2);
+  Check(W1 >= W2, 'bold is no narrower');
+  MeasureLabelText('Arial', 8, False, '', W1, H1);
+  CheckNum(W1, 0, 'no text, no width');
+end;
+
+// A field with no value is blank on paper; the designer can show its name.
+procedure EmptyFieldNames;
+const
+  Back = clFuchsia;
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  Values: TLabelValues;
+  S: TLabelScale;
+  LabelR: TRect;
+
+  function NonWhiteOnLabel: Integer;
+  var
+    X, Y: Integer;
+  begin
+    Result := 0;
+    for Y := LabelR.Top to LabelR.Bottom - 1 do
+      for X := LabelR.Left to LabelR.Right - 1 do
+        if Bmp.Canvas.Pixels[X, Y] <> clWhite then
+          Inc(Result);
+  end;
+
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  Values := TLabelValues.Create;       // no values at all
+  try
+    Bmp.PixelFormat := pf24bit;
+    Bmp.SetSize(300, 100);
+    D.WidthMM := 30;                    // 227 x 76 pixels: fits the bitmap
+    D.HeightMM := 10;
+    D.AddField(LabelFieldBrand, 2, 2, 25, 6);
+    S := LabelScale(96, 2, Point(10, 10));
+    LabelR := LabelRect(S, D);
+
+    DrawLabel(Bmp.Canvas, D, Values, S, []);
+    CheckInt(NonWhiteOnLabel, 0, 'empty field: nothing printed');
+    DrawLabel(Bmp.Canvas, D, Values, S, [ldoEmptyFieldNames]);
+    Check(NonWhiteOnLabel > 0, 'empty field: the designer shows its name');
+  finally
+    Values.Free;
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
+procedure SelectionMark;
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  S: TLabelScale;
+  R: TRect;
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  try
+    Bmp.PixelFormat := pf24bit;
+    Bmp.SetSize(300, 100);
+    Bmp.Canvas.Brush.Color := clWhite;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    S := LabelScale(96, 2, Point(10, 10));
+    R := ElementRect(S, D.AddField(LabelFieldPrice, 5, 3, 20, 5));
+    DrawSelection(Bmp.Canvas, S, D.Elements[0]);
+    CheckInt(Bmp.Canvas.Pixels[R.Left - 1, R.Top + 5], ColorToRGB(clHighlight), 'mark just outside the box');
+    CheckInt(Bmp.Canvas.Pixels[R.Left - 2, R.Top + 5], ColorToRGB(clHighlight), 'mark two pixels thick');
+    CheckInt(Bmp.Canvas.Pixels[R.Left + 3, R.Top + 5], clWhite, 'inside the box is left alone');
+  finally
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -693,6 +979,14 @@ begin
     SizeRange;
     Editor;
     DesignNames;
+    FieldCaptions;
+    ScaleBack;
+    HitTest;
+    Snapping;
+    EditorElements;
+    Measuring;
+    EmptyFieldNames;
+    SelectionMark;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do

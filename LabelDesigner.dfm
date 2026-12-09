@@ -3,25 +3,28 @@ object frmLabelDesigner: TfrmLabelDesigner
   Top = 0
   BorderIcons = [biSystemMenu, biMaximize]
   Caption = 'Label Designer'
-  ClientHeight = 480
-  ClientWidth = 1180
+  ClientHeight = 580
+  ClientWidth = 1240
   Color = clBtnFace
-  Constraints.MinHeight = 520
-  Constraints.MinWidth = 1196
+  Constraints.MinHeight = 480
+  Constraints.MinWidth = 1016
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
   Font.Height = -15
   Font.Name = 'Segoe UI'
   Font.Style = []
+  KeyPreview = True
   Position = poScreenCenter
+  WindowState = wsMaximized
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   OnDestroy = FormDestroy
+  OnKeyDown = FormKeyDown
   TextHeight = 20
   object pnTop: TPanel
     Left = 0
     Top = 0
-    Width = 1180
+    Width = 1240
     Height = 56
     Align = alTop
     BevelOuter = bvNone
@@ -100,14 +103,53 @@ object frmLabelDesigner: TfrmLabelDesigner
         '800 %')
     end
   end
-  object pnProps: TPanel
-    Left = 910
+  object pnFields: TPanel
+    Left = 0
     Top = 56
-    Width = 270
-    Height = 376
-    Align = alRight
+    Width = 180
+    Height = 476
+    Align = alLeft
     BevelOuter = bvNone
     TabOrder = 1
+    object lblFieldsHint: TLabel
+      AlignWithMargins = True
+      Left = 12
+      Top = 4
+      Width = 160
+      Height = 40
+      Margins.Left = 12
+      Margins.Top = 4
+      Margins.Right = 8
+      Margins.Bottom = 6
+      Align = alTop
+      Caption = 'Drag a field onto the label, or double-click it.'
+      WordWrap = True
+    end
+    object lbFields: TListBox
+      AlignWithMargins = True
+      Left = 12
+      Top = 50
+      Width = 160
+      Height = 418
+      Margins.Left = 12
+      Margins.Top = 0
+      Margins.Right = 8
+      Margins.Bottom = 8
+      Align = alClient
+      DragMode = dmAutomatic
+      ItemHeight = 20
+      TabOrder = 0
+      OnDblClick = lbFieldsDblClick
+    end
+  end
+  object pnProps: TPanel
+    Left = 970
+    Top = 56
+    Width = 270
+    Height = 476
+    Align = alRight
+    BevelOuter = bvNone
+    TabOrder = 3
     object gbLabel: TGroupBox
       Left = 8
       Top = 4
@@ -198,13 +240,55 @@ object frmLabelDesigner: TfrmLabelDesigner
           'Millimeters')
       end
     end
+    object gbElement: TGroupBox
+      Left = 8
+      Top = 218
+      Width = 252
+      Height = 142
+      Caption = ' Selected '
+      TabOrder = 1
+      object lblSelected: TLabel
+        Left = 12
+        Top = 26
+        Width = 228
+        Height = 20
+        AutoSize = False
+        Caption = 'Nothing selected'
+        EllipsisPosition = epEndEllipsis
+        Font.Charset = ANSI_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -15
+        Font.Name = 'Segoe UI'
+        Font.Style = [fsBold]
+        ParentFont = False
+      end
+      object lblSelectedHint: TLabel
+        Left = 12
+        Top = 50
+        Width = 228
+        Height = 40
+        AutoSize = False
+        Caption = 'Click a field on the label to select it.'
+        WordWrap = True
+      end
+      object btnRemove: TButton
+        Left = 12
+        Top = 98
+        Width = 90
+        Height = 32
+        Caption = 'Remove'
+        Enabled = False
+        TabOrder = 0
+        OnClick = btnRemoveClick
+      end
+    end
     object gbItem: TGroupBox
       Left = 8
-      Top = 222
+      Top = 366
       Width = 252
       Height = 100
       Caption = ' Show an item '
-      TabOrder = 1
+      TabOrder = 2
       object lblItem: TLabel
         Left = 12
         Top = 26
@@ -233,14 +317,14 @@ object frmLabelDesigner: TfrmLabelDesigner
   end
   object pnBottom: TPanel
     Left = 0
-    Top = 432
-    Width = 1180
+    Top = 532
+    Width = 1240
     Height = 48
     Align = alBottom
     BevelOuter = bvNone
-    TabOrder = 3
+    TabOrder = 4
     DesignSize = (
-      1180
+      1240
       48)
     object lblStatus: TLabel
       Left = 16
@@ -249,7 +333,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       Height = 20
     end
     object btnClose: TButton
-      Left = 1076
+      Left = 1136
       Top = 8
       Width = 90
       Height = 32
@@ -261,10 +345,10 @@ object frmLabelDesigner: TfrmLabelDesigner
     end
   end
   object sbCanvas: TScrollBox
-    Left = 0
+    Left = 180
     Top = 56
-    Width = 910
-    Height = 376
+    Width = 790
+    Height = 476
     Align = alClient
     BorderStyle = bsNone
     Color = 14211288
@@ -272,11 +356,17 @@ object frmLabelDesigner: TfrmLabelDesigner
     ParentColor = False
     ParentDoubleBuffered = False
     TabOrder = 2
+    TabStop = True
     object pbLabel: TPaintBox
       Left = 0
       Top = 0
       Width = 100
       Height = 50
+      OnDragDrop = pbLabelDragDrop
+      OnDragOver = pbLabelDragOver
+      OnMouseDown = pbLabelMouseDown
+      OnMouseMove = pbLabelMouseMove
+      OnMouseUp = pbLabelMouseUp
       OnPaint = pbLabelPaint
     end
   end

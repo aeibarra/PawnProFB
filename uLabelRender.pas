@@ -9,7 +9,8 @@
   Two halves:
     - Layout: TLabelScale, LabelRect, ElementRect, ElementText,
       FontHeightPixels. Plain arithmetic, checked by the console tests.
-    - Painting: DrawLabel. GDI calls on a TCanvas.
+    - Painting: DrawLabel, and for the designer DrawSelection and
+      MeasureLabelText. GDI calls on a TCanvas.
 
   Fonts are sized with Font.Height in the surface's own pixels, never with
   Font.Size, which assumes the screen's dots per inch and would be wrong on a
@@ -32,6 +33,10 @@ type
     { A position in pixels, from the surface's corner. }
     function ToX(const AMM: Double): Integer;
     function ToY(const AMM: Double): Integer;
+    { Back from a pixel on the surface to millimetres from the label's
+      corner (the mouse on the designer). }
+    function ToMMX(AX: Integer): Double;
+    function ToMMY(AY: Integer): Double;
   end;
 
 function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint): TLabelScale;
@@ -51,7 +56,8 @@ function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Int
 type
   TLabelDrawOption = (
     ldoLabelOutline,     // the label's edge (screen only: paper has its own)
-    ldoElementFrames);   // a dotted box around each element (designer only)
+    ldoElementFrames,    // a dotted box around each element (designer only)
+    ldoEmptyFieldNames); // a field with no value shows its name in grey (designer only)
   TLabelDrawOptions = set of TLabelDrawOption;
 
 { Draws ADesign with AValues. The label is filled white and nothing is drawn
@@ -59,6 +65,15 @@ type
   brush are changed, so a caller sets its own before drawing anything else. }
 procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValues;
   const AScale: TLabelScale; AOptions: TLabelDrawOptions);
+
+{ The designer's mark on the selected element: a solid frame just outside
+  its box, drawn over the label's edge if need be. Never printed. }
+procedure DrawSelection(ACanvas: TCanvas; const AScale: TLabelScale; AElement: TLabelElement);
+
+{ How much room AText takes in this font, in millimetres: its width, and the
+  height of a line. Used to size a new element to its text. }
+procedure MeasureLabelText(const AFontName: string; const AFontSize: Double; ABold: Boolean;
+  const AText: string; out AWidthMM, AHeightMM: Double);
 
 implementation
 
@@ -95,6 +110,16 @@ end;
 function TLabelScale.ToY(const AMM: Double): Integer;
 begin
   Result := Origin.Y + ToPixels(AMM);
+end;
+
+function TLabelScale.ToMMX(AX: Integer): Double;
+begin
+  Result := (AX - Origin.X) / PixelsPerMM;
+end;
+
+function TLabelScale.ToMMY(AY: Integer): Double;
+begin
+  Result := (AY - Origin.Y) / PixelsPerMM;
 end;
 
 { Layout }
@@ -137,19 +162,25 @@ end;
 const
   AlignFlags: array[TLabelTextAlign] of Cardinal = (DT_LEFT, DT_CENTER, DT_RIGHT);
 
+procedure SetElementFont(AFont: TFont; const AFontName: string; const AFontSize: Double;
+  ABold: Boolean; const AScale: TLabelScale);
+begin
+  AFont.Name := AFontName;
+  AFont.Height := -FontHeightPixels(AScale, AFontSize);
+  if ABold then
+    AFont.Style := [fsBold]
+  else
+    AFont.Style := [];
+end;
+
 procedure DrawElementText(ACanvas: TCanvas; AElement: TLabelElement; const AText: string;
-  const AScale: TLabelScale);
+  const AScale: TLabelScale; AColor: TColor);
 var
   R: TRect;
 begin
   R := ElementRect(AScale, AElement);
-  ACanvas.Font.Name := AElement.FontName;
-  ACanvas.Font.Height := -FontHeightPixels(AScale, AElement.FontSize);
-  if AElement.Bold then
-    ACanvas.Font.Style := [fsBold]
-  else
-    ACanvas.Font.Style := [];
-  ACanvas.Font.Color := clBlack;
+  SetElementFont(ACanvas.Font, AElement.FontName, AElement.FontSize, AElement.Bold, AScale);
+  ACanvas.Font.Color := AColor;
   ACanvas.Brush.Style := bsClear;
   // DT_NOPREFIX: an '&' in a description is printed, not taken as a shortcut.
   // Without DT_NOCLIP the text is cut at the element's edges.
@@ -191,7 +222,9 @@ begin
       begin
         Text := ElementText(E, AValues);
         if Text <> '' then
-          DrawElementText(ACanvas, E, Text, AScale);
+          DrawElementText(ACanvas, E, Text, AScale, clBlack)
+        else if (ldoEmptyFieldNames in AOptions) and (E.Kind = lekField) then
+          DrawElementText(ACanvas, E, LabelFieldCaption(E.FieldId), AScale, clGray);
       end;
 
     if ldoElementFrames in AOptions then
@@ -212,6 +245,43 @@ begin
       ACanvas.Brush.Style := bsClear;
       ACanvas.Rectangle(LabelR.Left - 1, LabelR.Top - 1, LabelR.Right + 1, LabelR.Bottom + 1);
     end;
+end;
+
+procedure DrawSelection(ACanvas: TCanvas; const AScale: TLabelScale; AElement: TLabelElement);
+var
+  R: TRect;
+begin
+  R := ElementRect(AScale, AElement);
+  ACanvas.Pen.Color := clHighlight;
+  ACanvas.Pen.Style := psSolid;
+  ACanvas.Pen.Width := 1;
+  ACanvas.Brush.Style := bsClear;
+  // Two one-pixel frames: crisper than one two-pixel pen.
+  InflateRect(R, 1, 1);
+  ACanvas.Rectangle(R);
+  InflateRect(R, 1, 1);
+  ACanvas.Rectangle(R);
+end;
+
+procedure MeasureLabelText(const AFontName: string; const AFontSize: Double; ABold: Boolean;
+  const AText: string; out AWidthMM, AHeightMM: Double);
+const
+  // Measured large, so rounding to whole pixels hardly matters.
+  MeasureDpi = 600;
+var
+  Bmp: TBitmap;
+  Scale: TLabelScale;
+begin
+  Scale := LabelScale(MeasureDpi, 1, Point(0, 0));
+  Bmp := TBitmap.Create;
+  try
+    SetElementFont(Bmp.Canvas.Font, AFontName, AFontSize, ABold, Scale);
+    AWidthMM := Bmp.Canvas.TextWidth(AText) / Scale.PixelsPerMM;
+    // The height of a line, whatever the text: 'Ag' has a cap and a descender.
+    AHeightMM := Bmp.Canvas.TextHeight('Ag') / Scale.PixelsPerMM;
+  finally
+    Bmp.Free;
+  end;
 end;
 
 end.

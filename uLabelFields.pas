@@ -49,6 +49,9 @@ function LabelFields: TArray<TLabelFieldInfo>;
 { The field with this id (ids are compared without case). }
 function FindLabelField(const AId: string; out AInfo: TLabelFieldInfo): Boolean;
 
+{ The field's caption for the designer; the id itself for an unknown field. }
+function LabelFieldCaption(const AId: string): string;
+
 type
   { The text of each field for one item. A field with no value is ''. }
   TLabelValues = class
@@ -115,6 +118,16 @@ begin
         exit(True);
       end;
   Result := False;
+end;
+
+function LabelFieldCaption(const AId: string): string;
+var
+  Info: TLabelFieldInfo;
+begin
+  if FindLabelField(AId, Info) then
+    Result := Info.Caption
+  else
+    Result := AId;
 end;
 
 { TLabelValues }

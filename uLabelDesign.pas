@@ -29,6 +29,7 @@ const
 
   LabelMinSizeMM = 5;       // label side
   LabelMaxSizeMM = 300;
+  LabelMinElementSizeMM = 1;  // element side, when the designer makes one
   LabelMinFontSize = 2;     // points
   LabelMaxFontSize = 200;
 
@@ -92,6 +93,10 @@ type
       const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
     function AddText(const AText: string;
       const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+    { The index of the element at a point (millimetres from the label's
+      top-left corner), counting AToleranceMM around each element; the one
+      drawn on top when several are there. -1 when none is. }
+    function ElementAt(const AXMM, AYMM, AToleranceMM: Double): Integer;
     { The layout (size and elements) as JSON, without the name. }
     function ToJSON: string;
     { Replaces the layout with the one in AJSON; the name is kept. Raises
@@ -210,6 +215,22 @@ begin
   Result.WidthMM := AWidthMM;
   Result.HeightMM := AHeightMM;
   FElements.Add(Result);
+end;
+
+function TLabelDesign.ElementAt(const AXMM, AYMM, AToleranceMM: Double): Integer;
+var
+  i: Integer;
+  E: TLabelElement;
+begin
+  // Elements are drawn in list order, so the last one is on top.
+  for i := FElements.Count - 1 downto 0 do
+    begin
+      E := FElements[i];
+      if (AXMM >= E.LeftMM - AToleranceMM) and (AXMM <= E.LeftMM + E.WidthMM + AToleranceMM) and
+         (AYMM >= E.TopMM - AToleranceMM) and (AYMM <= E.TopMM + E.HeightMM + AToleranceMM) then
+        exit(i);
+    end;
+  Result := -1;
 end;
 
 { JSON }
