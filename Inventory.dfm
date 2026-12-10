@@ -479,7 +479,7 @@ object frmInventory: TfrmInventory
           Top = 4
           Width = 145
           Height = 40
-          Hint = 'Prints a price tag for every For Sale item in the list'
+          Hint = 'Prints a price tag for each item in the list that needs one: no tag yet, or a red tag'
           Caption = 'Print Tags'
           ParentShowHint = False
           ShowHint = True

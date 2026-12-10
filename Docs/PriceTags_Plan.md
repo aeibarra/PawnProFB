@@ -570,7 +570,7 @@ The rest of the design:
   - price changes, whichever screen made them.
 - **Items screen:**
   - A **Needs tag** box in Item Status lists only the For Sale items that need a tag. While it is ticked, the other status boxes are off.
-  - **Print Tag** prints the highlighted item and **Print Tags** every For Sale item in the list. Items not For Sale are left out, and the count says so.
+  - **Print Tag** prints the highlighted item and **Print Tags** the items in the list that need a tag. Items not For Sale, and (since the user's test, 2026-12-10) items whose tag already shows their price, are left out, and the confirmation says so. More filters and options for these buttons wait until the stores have used them.
   - **Mark as Tagged** marks the highlighted item tagged at its current price, after a confirmation.
 - **The print confirmation** is one dialog for every place that prints tags. It shows:
   - how many tags;
@@ -601,7 +601,7 @@ Slices:
   - **Print** prints them in one job, one label per page. Then: "Did the N price tags print OK?" Yes writes the P rows, with the design's name; No writes nothing. Cancelling Print to PDF's Save As asks nothing.
 - **Items screen:**
   - **Needs tag** in Item Status. When ticked, Search lists the items that need a tag and the other status boxes are greyed out. The tick is remembered on this PC.
-  - **Print Tag** (the highlighted item) and **Print Tags** (every For Sale item in the list): the old hidden Print One Label / Print Labels buttons.
+  - **Print Tag** (the highlighted item, whatever its tag) and **Print Tags** (the items in the list that need a tag: no tag yet, or a red one): the old hidden Print One Label / Print Labels buttons. Print Tags first printed every For Sale item listed; the user's test showed that with For Sale ticked that is the whole stock (1339 tags), when a clerk expects only the red ones.
   - **Mark as Tagged** (the highlighted item, after a confirmation with its barcode and price).
   - After printing or marking, a Needs tag list searches again, so the tagged items leave it.
   - Needs tag and Mark as Tagged show only when the store has a design. The print buttons also need this PC's item tag printer, set in Printer Settings.
@@ -636,7 +636,8 @@ On the Perez Cash test database (the `PAWNDATA` alias):
    - `SELECT * FROM PRICE_TAG_LOG ORDER BY TAG_NO DESC` shows a P row with its price, the design's name and this PC.
 5. **Print Tags.**
    - Untick Needs tag, tick For Sale and Pawn, Search.
-   - **Print Tags**: the confirmation counts the For Sale items and says how many items are left out.
+   - **Print Tags**: the confirmation counts only the For Sale items that need a tag, and says "Left out: N already have a tag with their price, N aren't For Sale."
+   - With For Sale ticked and every item tagged, Print Tags says every item already has a tag, and to use Print Tag for one.
    - **Cancel** prints nothing and writes nothing.
 6. **No price.** Set an item's price to 0, then print its tag: Watch out says "1 item has no price: its tag will show none."
 7. **Mark as Tagged.**

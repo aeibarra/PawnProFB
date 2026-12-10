@@ -38,17 +38,17 @@ type
     FUnit: TLabelUnit;
     FNoPrice: Integer;
     procedure Setup(AStore: TLabelDesignStore; const APrinterName: string;
-      ATags, ALeftOut, ANoPrice: Integer);
+      ATags, ANotForSale, AAlreadyTagged, ANoPrice: Integer);
     procedure LoadPickedDesign;
   end;
 
 { Prints a price tag for each of AItemNos that is For Sale, on this PC's item
   tag printer, after the confirmation, and records them in the tag log when
-  the clerk says they printed. ALeftOut: items the caller has already left
-  out (not For Sale), for the confirmation to mention. True when tags were
-  recorded. }
+  the clerk says they printed. ANotForSale and AAlreadyTagged: items the
+  caller has already left out, and why, for the confirmation to mention.
+  True when tags were recorded. }
 function PrintPriceTags(AOwner: TComponent; const AItemNos: TArray<Integer>;
-  ALeftOut: Integer): Boolean;
+  ANotForSale: Integer; AAlreadyTagged: Integer = 0): Boolean;
 
 implementation
 
@@ -70,7 +70,7 @@ begin
 end;
 
 function PrintPriceTags(AOwner: TComponent; const AItemNos: TArray<Integer>;
-  ALeftOut: Integer): Boolean;
+  ANotForSale: Integer; AAlreadyTagged: Integer = 0): Boolean;
 var
   Parent: TWinControl;
   Target: TPrintTarget;
@@ -80,7 +80,7 @@ var
   Values: TArray<TLabelValues>;
   Tags: TArray<TPrintedTag>;
   Tag: TPrintedTag;
-  LeftOut, NoPrice: Integer;
+  NotForSale, NoPrice: Integer;
   Dlg: TfrmPrintTags;
 begin
   Result := False;
@@ -111,13 +111,13 @@ begin
 
     // Only For Sale items get a tag; one sold or deleted meanwhile is left
     // out too.
-    LeftOut := ALeftOut + Length(AItemNos) - Items.Count;
+    NotForSale := ANotForSale + Length(AItemNos) - Items.Count;
     NoPrice := 0;
     Values := nil;
     Tags := nil;
     for Item in Items do
       if not Item.ForSale then
-        Inc(LeftOut)
+        Inc(NotForSale)
       else
         begin
           Values := Values + [Item.Values];
@@ -135,7 +135,7 @@ begin
       end;
 
     Dlg := TfrmPrintTags.Create(AOwner);
-    Dlg.Setup(Store, Target.PrinterName, Length(Values), LeftOut, NoPrice);
+    Dlg.Setup(Store, Target.PrinterName, Length(Values), NotForSale, AAlreadyTagged, NoPrice);
     if (Dlg.ShowModal <> mrOk) or (Dlg.FDesign = nil) then
       exit;
 
@@ -166,10 +166,21 @@ end;
 { TfrmPrintTags }
 
 procedure TfrmPrintTags.Setup(AStore: TLabelDesignStore; const APrinterName: string;
-  ATags, ALeftOut, ANoPrice: Integer);
+  ATags, ANotForSale, AAlreadyTagged, ANoPrice: Integer);
 var
   Info: TLabelDesignInfo;
   DefaultNo, Pick: Integer;
+  LeftOut: string;
+
+  procedure AddLeftOut(ACount: Integer; const AOne, AMany: string);
+  begin
+    if ACount = 0 then
+      exit;
+    if LeftOut <> '' then
+      LeftOut := LeftOut + ', ';
+    LeftOut := LeftOut + Plural(ACount, AOne, AMany);
+  end;
+
 begin
   FStore := AStore;
   FNoPrice := ANoPrice;
@@ -179,10 +190,12 @@ begin
     FPage := Default(TLabelPage);   // not installed: GetPrintTarget has said so
 
   lblCount.Caption := Plural(ATags, 'Print 1 price tag.', 'Print %d price tags.');
-  lblLeftOut.Caption := Plural(ALeftOut,
-    '1 item is left out: price tags are for For Sale items.',
-    '%d items are left out: price tags are for For Sale items.');
-  lblLeftOut.Visible := ALeftOut > 0;
+  LeftOut := '';
+  AddLeftOut(AAlreadyTagged, '1 already has a tag with its price',
+             '%d already have a tag with their price');
+  AddLeftOut(ANotForSale, '1 isn''t For Sale', '%d aren''t For Sale');
+  lblLeftOut.Caption := 'Left out: ' + LeftOut + '.';
+  lblLeftOut.Visible := LeftOut <> '';
   lblPrinter.Caption := 'Printer: ' + APrinterName;
 
   // The store's default first; without one, the first design.

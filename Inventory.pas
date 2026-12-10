@@ -191,7 +191,7 @@ type
     procedure UpdateTagControls;
     procedure ApplyNeedsTagState;
     function NeedsTagShown: boolean;
-    function ListedForSaleItems(out ALeftOut: integer): TArray<integer>;
+    function ListedItemsNeedingTags(out ANotForSale, AAlreadyTagged: integer): TArray<integer>;
     procedure TagsChanged;
   public
     procedure LoadCategoryTree;
@@ -1164,13 +1164,15 @@ begin
   ApplyNeedsTagState;
 end;
 
-// The For Sale items in the list, top to bottom; ALeftOut counts the rest.
-function TfrmInventory.ListedForSaleItems(out ALeftOut: integer): TArray<integer>;
+{ The items in the list that need a tag, top to bottom: For Sale, with no tag
+  or a red one. The rest are counted, by why they are left out. }
+function TfrmInventory.ListedItemsNeedingTags(out ANotForSale, AAlreadyTagged: integer): TArray<integer>;
 var
   Mark: TBookmark;
 begin
   Result := nil;
-  ALeftOut := 0;
+  ANotForSale := 0;
+  AAlreadyTagged := 0;
   if not qryInvItems.Active then
     exit;
   qryInvItems.DisableControls;
@@ -1179,10 +1181,12 @@ begin
     qryInvItems.First;
     while not qryInvItems.Eof do
       begin
-        if (qryInvItemsInvItemStatus.AsString = 'S') and qryInvItemsSoldDate.IsNull then
-          Result := Result + [qryInvItemsInvItemNo.AsInteger]
+        if (qryInvItemsInvItemStatus.AsString <> 'S') or not qryInvItemsSoldDate.IsNull then
+          Inc(ANotForSale)
+        else if qryInvItemsTagState.AsInteger = TagStateCurrent then
+          Inc(AAlreadyTagged)
         else
-          Inc(ALeftOut);
+          Result := Result + [qryInvItemsInvItemNo.AsInteger];
         qryInvItems.Next;
       end;
     if qryInvItems.BookmarkValid(Mark) then
@@ -1210,19 +1214,26 @@ begin
     TagsChanged;
 end;
 
+{ Tags for the items in the list that need one (no tag, or a red one).
+  An item whose tag is good gets a new one with Print Tag, one at a time:
+  this button never reprints a whole list by accident. }
 procedure TfrmInventory.btnPrintLabelClick(Sender: TObject);
 var
   ItemNos: TArray<integer>;
-  LeftOut: integer;
+  NotForSale, AlreadyTagged: integer;
 begin
-  ItemNos := ListedForSaleItems(LeftOut);
+  ItemNos := ListedItemsNeedingTags(NotForSale, AlreadyTagged);
   if ItemNos = nil then
     begin
-      PawnInfo('There are no For Sale items in the list. Tick For Sale or Needs tag, then Search.',
-               'Print Tags', Self);
+      if AlreadyTagged > 0 then
+        PawnInfo('Every For Sale item in the list already has a tag with its price.'#13#10#13#10 +
+                 'To print one again, highlight it and click Print Tag.', 'Print Tags', Self)
+      else
+        PawnInfo('There are no For Sale items in the list. Tick For Sale or Needs tag, then Search.',
+                 'Print Tags', Self);
       exit;
     end;
-  if PrintPriceTags(Self, ItemNos, LeftOut) then
+  if PrintPriceTags(Self, ItemNos, NotForSale, AlreadyTagged) then
     TagsChanged;
 end;
 

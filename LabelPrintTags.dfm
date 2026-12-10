@@ -34,7 +34,7 @@ object frmPrintTags: TfrmPrintTags
     Width = 540
     Height = 20
     AutoSize = False
-    Caption = '1 item is left out: price tags are for For Sale items.'
+    Caption = 'Left out: 1 already has a tag with its price, 1 isn'#39't For Sale.'
   end
   object lblDesign: TLabel
     Left = 20
