@@ -4743,6 +4743,11 @@ object DM: TDM
         CollectionIndex = 71
         CollectionName = 'CancelOld'
         Name = 'CancelOld'
+      end
+      item
+        CollectionIndex = 74
+        CollectionName = 'LabelDesigner'
+        Name = 'LabelDesigner'
       end>
     ImageCollection = svgMain
     Width = 40
@@ -7839,6 +7844,29 @@ object DM: TDM
           ' cx="20" cy="21" r="4.5" fill="#dff0fe" stroke="#4788c7" stroke-' +
           'width="1.2"/><rect x="7" y="12.5" width="4" height="2.5" rx="0.5' +
           '" fill="#4788c7"/></svg>'
+      end
+      item
+        IconName = 'LabelDesigner'
+        SVGText = 
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" widt' +
+          'h="40px" height="40px"><rect x="2.5" y="4.5" width="32" height="' +
+          '26" rx="1.5" fill="#dff0fe" stroke="#4788c7"/><rect x="6.5" y="9' +
+          '" width="25" height="16" fill="none" stroke="#4788c7" stroke-das' +
+          'harray="1.5,1.5"/><rect x="5.0" y="7.5" width="3" height="3" fil' +
+          'l="#fff" stroke="#4788c7"/><rect x="30.0" y="7.5" width="3" heig' +
+          'ht="3" fill="#fff" stroke="#4788c7"/><rect x="5.0" y="23.5" widt' +
+          'h="3" height="3" fill="#fff" stroke="#4788c7"/><rect x="30.0" y=' +
+          '"23.5" width="3" height="3" fill="#fff" stroke="#4788c7"/><path ' +
+          'fill="#b6dcfe" stroke="#4788c7" stroke-linejoin="round" d="M9.5,' +
+          '11.5h14.5l5,5.5l-5,5.5H9.5c-0.55,0-1-0.45-1-1v-9C8.5,11.95,8.95,' +
+          '11.5,9.5,11.5z"/><circle cx="24.5" cy="17" r="1.3" fill="#dff0fe' +
+          '" stroke="#4788c7"/><path fill="none" stroke="#4788c7" stroke-li' +
+          'necap="round" d="M11.5,15h8M11.5,19h5.5"/><g transform="rotate(4' +
+          '0 31 27)"><rect x="29" y="14" width="4" height="15" fill="#ffeea' +
+          '3" stroke="#ba9b48"/><rect x="29" y="12" width="4" height="2.5" ' +
+          'fill="#f78f8f" stroke="#c74343"/><path d="M29,29l2,4.5l2-4.5z" f' +
+          'ill="#ffe0b2" stroke="#ba9b48" stroke-linejoin="round"/><path d=' +
+          '"M30.4,32.2l0.6,1.3l0.6-1.3z" fill="#36404d"/></g></svg>'
       end>
     Left = 67
     Top = 365
@@ -8180,6 +8208,11 @@ object DM: TDM
         CollectionIndex = 71
         CollectionName = 'CancelOld'
         Name = 'CancelOld'
+      end
+      item
+        CollectionIndex = 74
+        CollectionName = 'LabelDesigner'
+        Name = 'LabelDesigner'
       end>
     ImageCollection = svgMain
     Width = 32
@@ -9545,6 +9578,11 @@ object DM: TDM
         CollectionIndex = 71
         CollectionName = 'CancelOld'
         Name = 'CancelOld'
+      end
+      item
+        CollectionIndex = 74
+        CollectionName = 'LabelDesigner'
+        Name = 'LabelDesigner'
       end>
     ImageCollection = svgMain
     Width = 20

@@ -780,7 +780,7 @@ object frmPawnMain: TfrmPawnMain
         Top = 0
         Width = 90
         Height = 76
-        ImageIndex = 11
+        ImageIndex = 67
         Layout = blGlyphTop
         Spacing = 1
         UseToolbarButtonSize = False
