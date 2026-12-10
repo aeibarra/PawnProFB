@@ -151,6 +151,9 @@ const
   // is GetBuildStamp: file version + git branch/hash + compile date.
   AppStateKeyAppVersion = 'APP_VERSION';
 
+  // The price tags' default design (LABEL_DEFAULT_DESIGN) is a key too, kept
+  // by uLabelDesignStore (LabelDefaultDesignKey).
+
   IniSecDatabase = 'DATABASE';
   IniKeyIsLocalDatabase = 'IsLocalDatabase';
 

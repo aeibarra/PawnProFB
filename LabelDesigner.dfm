@@ -36,80 +36,77 @@ object frmLabelDesigner: TfrmLabelDesigner
       Height = 20
       Caption = 'Design:'
     end
-    object lblZoom: TLabel
-      Left = 926
-      Top = 18
-      Width = 39
-      Height = 20
-      Caption = 'Zoom:'
-    end
     object cbDesign: TComboBox
       Left = 76
       Top = 14
-      Width = 280
+      Width = 260
       Height = 28
       Style = csDropDownList
       TabOrder = 0
       OnChange = cbDesignChange
     end
     object btnNew: TButton
-      Left = 368
+      Left = 348
       Top = 12
-      Width = 80
+      Width = 76
       Height = 32
       Caption = 'New'
       TabOrder = 1
       OnClick = btnNewClick
     end
-    object btnSave: TButton
-      Left = 454
+    object btnCopy: TButton
+      Left = 430
       Top = 12
-      Width = 80
+      Width = 76
+      Height = 32
+      Caption = 'Copy'
+      TabOrder = 2
+      OnClick = btnCopyClick
+    end
+    object btnSave: TButton
+      Left = 512
+      Top = 12
+      Width = 76
       Height = 32
       Caption = 'Save'
-      TabOrder = 2
+      TabOrder = 3
       OnClick = btnSaveClick
     end
     object btnDelete: TButton
-      Left = 540
+      Left = 594
       Top = 12
-      Width = 80
+      Width = 76
       Height = 32
       Caption = 'Delete'
-      TabOrder = 3
+      TabOrder = 4
       OnClick = btnDeleteClick
     end
+    object btnDefault: TButton
+      Left = 676
+      Top = 12
+      Width = 124
+      Height = 32
+      Caption = 'Set as Default'
+      TabOrder = 5
+      OnClick = btnDefaultClick
+    end
     object btnTestPrint: TButton
-      Left = 626
+      Left = 814
       Top = 12
       Width = 100
       Height = 32
       Caption = 'Test Print'
-      TabOrder = 4
+      TabOrder = 6
       OnClick = btnTestPrintClick
     end
     object btnAddSample: TButton
-      Left = 740
+      Left = 928
       Top = 12
       Width = 170
       Height = 32
       Caption = 'Add Sample Design'
-      TabOrder = 5
+      TabOrder = 7
       OnClick = btnAddSampleClick
-    end
-    object cbZoom: TComboBox
-      Left = 974
-      Top = 14
-      Width = 84
-      Height = 28
-      Style = csDropDownList
-      TabOrder = 6
-      OnChange = cbZoomChange
-      Items.Strings = (
-        '100 %'
-        '200 %'
-        '400 %'
-        '800 %')
     end
   end
   object pnFields: TPanel
@@ -494,6 +491,29 @@ object frmLabelDesigner: TfrmLabelDesigner
       Width = 4
       Height = 20
     end
+    object lblZoom: TLabel
+      Left = 993
+      Top = 14
+      Width = 39
+      Height = 20
+      Anchors = [akTop, akRight]
+      Caption = 'Zoom:'
+    end
+    object cbZoom: TComboBox
+      Left = 1040
+      Top = 10
+      Width = 84
+      Height = 28
+      Anchors = [akTop, akRight]
+      Style = csDropDownList
+      TabOrder = 0
+      OnChange = cbZoomChange
+      Items.Strings = (
+        '100 %'
+        '200 %'
+        '400 %'
+        '800 %')
+    end
     object btnClose: TButton
       Left = 1136
       Top = 8
@@ -503,7 +523,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       Cancel = True
       Caption = 'Close'
       ModalResult = 2
-      TabOrder = 0
+      TabOrder = 1
     end
   end
   object pnCenter: TPanel

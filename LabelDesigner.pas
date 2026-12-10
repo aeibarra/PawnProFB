@@ -16,6 +16,10 @@
   Step 2d: the bar above the label sets the selected element's font, size,
   bold and alignment; "Fixed text" at the top of the field list adds text
   the store types, in the Selected box.
+  Step 2e: "Item barcode" in the field list (Code 128 of the item number).
+  Step 2f: Turn in the Selected box; "No-print zone" in the field list.
+  Step 2g: Copy and Set as Default; the default design is marked in the list
+  and opens first.
 
   The screen holds no label logic of its own:
     - uLabelEditor owns the design being edited and makes every change;
@@ -40,8 +44,10 @@ type
     lblDesign: TLabel;
     cbDesign: TComboBox;
     btnNew: TButton;
+    btnCopy: TButton;
     btnSave: TButton;
     btnDelete: TButton;
+    btnDefault: TButton;
     btnTestPrint: TButton;
     btnAddSample: TButton;
     lblZoom: TLabel;
@@ -107,8 +113,10 @@ type
     procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure cbDesignChange(Sender: TObject);
     procedure btnNewClick(Sender: TObject);
+    procedure btnCopyClick(Sender: TObject);
     procedure btnSaveClick(Sender: TObject);
     procedure btnDeleteClick(Sender: TObject);
+    procedure btnDefaultClick(Sender: TObject);
     procedure btnTestPrintClick(Sender: TObject);
     procedure btnAddSampleClick(Sender: TObject);
     procedure edNameExit(Sender: TObject);
@@ -143,6 +151,7 @@ type
     FStore: TLabelDesignStore;
     FEditor: TLabelDesignEditor;
     FDesigns: TArray<TLabelDesignInfo>;
+    FDefaultNo: Integer;                // the store's default design; 0 = none
     FFields: TArray<TLabelFieldInfo>;   // lbFields shows "Fixed text", "Item barcode", then these in order
     FBarDpi: Double;                    // barcodes show as this PC's tag printer prints them
     FFontNames: TArray<string>;         // the fonts on this PC (cbFont's list)
@@ -160,9 +169,12 @@ type
     procedure CMDialogKey(var Message: TCMDialogKey); message CM_DIALOGKEY;
     procedure EditorChanged(Sender: TObject);
     // design list
+    procedure ReadDesignList;
+    procedure ShowDesignList;
     procedure FillDesignList;
     procedure SyncDesignList;
     procedure LoadDesignList(ASelectNo: Integer);
+    function DesignIndex(ADesignNo: Integer): Integer;
     procedure OpenDesign(ADesignNo: Integer);
     function DesignNames: TArray<string>;
     // saving
@@ -319,52 +331,80 @@ end;
 
 { ---- design list ---- }
 
-procedure TfrmLabelDesigner.FillDesignList;
+// The designs and the default, from the database.
+procedure TfrmLabelDesigner.ReadDesignList;
+begin
+  FDesigns := FStore.List;
+  FDefaultNo := FStore.DefaultDesignNo;
+end;
+
+// The list as read, the default marked, the open design selected.
+procedure TfrmLabelDesigner.ShowDesignList;
 var
   Info: TLabelDesignInfo;
 begin
-  FDesigns := FStore.List;
   cbDesign.Items.BeginUpdate;
   try
     cbDesign.Items.Clear;
     for Info in FDesigns do
-      cbDesign.Items.Add(Info.Name);
+      if Info.DesignNo = FDefaultNo then
+        cbDesign.Items.Add(Info.Name + ' (default)')
+      else
+        cbDesign.Items.Add(Info.Name);
   finally
     cbDesign.Items.EndUpdate;
   end;
   SyncDesignList;
+  UpdateButtons;
+end;
+
+procedure TfrmLabelDesigner.FillDesignList;
+begin
+  ReadDesignList;
+  ShowDesignList;
 end;
 
 // Selects the open design in the list.
 procedure TfrmLabelDesigner.SyncDesignList;
+begin
+  if FEditor.HasDesign then
+    cbDesign.ItemIndex := DesignIndex(FEditor.DesignNo)
+  else
+    cbDesign.ItemIndex := -1;
+end;
+
+// Where the design is in FDesigns (and the list), or -1.
+function TfrmLabelDesigner.DesignIndex(ADesignNo: Integer): Integer;
 var
   i: Integer;
 begin
-  cbDesign.ItemIndex := -1;
   for i := 0 to High(FDesigns) do
-    if FDesigns[i].DesignNo = FEditor.DesignNo then
-      cbDesign.ItemIndex := i;
+    if FDesigns[i].DesignNo = ADesignNo then
+      exit(i);
+  Result := -1;
 end;
 
-// Fills the list and opens ASelectNo, or the first design, or none.
+// Fills the list and opens ASelectNo, or the default design, or the first,
+// or none.
 procedure TfrmLabelDesigner.LoadDesignList(ASelectNo: Integer);
 var
-  Info: TLabelDesignInfo;
   OpenNo: Integer;
 begin
-  FDesigns := FStore.List;
-  OpenNo := 0;
-  for Info in FDesigns do
-    if Info.DesignNo = ASelectNo then
-      OpenNo := ASelectNo;
-  if (OpenNo = 0) and (Length(FDesigns) > 0) then
-    OpenNo := FDesigns[0].DesignNo;
+  ReadDesignList;
+  if DesignIndex(ASelectNo) >= 0 then
+    OpenNo := ASelectNo
+  else if DesignIndex(FDefaultNo) >= 0 then
+    OpenNo := FDefaultNo
+  else if Length(FDesigns) > 0 then
+    OpenNo := FDesigns[0].DesignNo
+  else
+    OpenNo := 0;
 
   if OpenNo = 0 then
     FEditor.Close
   else
     OpenDesign(OpenNo);
-  FillDesignList;
+  ShowDesignList;
 end;
 
 procedure TfrmLabelDesigner.OpenDesign(ADesignNo: Integer);
@@ -443,12 +483,57 @@ begin
   edName.SelectAll;
 end;
 
+{ A copy of the open design as it is saved (changes not saved yet are saved
+  first, or left out, as the store answers), named "<name> copy"; the copy is
+  opened with its name selected, for the store to type a new one. }
+procedure TfrmLabelDesigner.btnCopyClick(Sender: TObject);
+var
+  SourceNo, CopyNo, i: Integer;
+  SourceName: string;
+begin
+  if not FEditor.HasDesign or (FEditor.DesignNo = 0) or not ConfirmLeaveDesign then
+    exit;
+  SourceNo := FEditor.DesignNo;
+  SourceName := FEditor.Design.Name;
+  ReadDesignList;
+  i := DesignIndex(SourceNo);
+  if i >= 0 then
+    SourceName := FDesigns[i].Name;   // the saved name, if a new one was left unsaved
+  try
+    CopyNo := FStore.CopyDesign(SourceNo,
+                                CopyDesignName(SourceName, DesignNames, LabelDesignNameMaxLength));
+  except
+    on E: ELabelDesignError do
+      begin
+        PawnWarn(E.Message, DialogTitle, Self);
+        exit;
+      end;
+  end;
+  LoadDesignList(CopyNo);
+  edName.SetFocus;
+  edName.SelectAll;
+end;
+
+// The open design becomes the store's default (its tags print with it
+// unless the clerk picks another). Unsaved changes stay as they are.
+procedure TfrmLabelDesigner.btnDefaultClick(Sender: TObject);
+begin
+  if not FEditor.HasDesign or (FEditor.DesignNo = 0) then
+    exit;
+  FStore.SetDefaultDesignNo(FEditor.DesignNo);
+  FillDesignList;
+end;
+
 procedure TfrmLabelDesigner.btnDeleteClick(Sender: TObject);
+var
+  Msg: string;
 begin
   if not FEditor.HasDesign then
     exit;
-  if not PawnConfirm(Format('Delete the label design "%s"? This can''t be undone.',
-                            [FEditor.Design.Name]), DialogTitle, Self) then
+  Msg := Format('Delete the label design "%s"?', [FEditor.Design.Name]);
+  if (FEditor.DesignNo <> 0) and (FEditor.DesignNo = FDefaultNo) then
+    Msg := Msg + ' It is the default design: there will be no default until you set another.';
+  if not PawnConfirm(Msg + ' This can''t be undone.', DialogTitle, Self) then
     exit;
   if FEditor.DesignNo <> 0 then
     FStore.Delete(FEditor.DesignNo);
@@ -1325,7 +1410,10 @@ end;
 procedure TfrmLabelDesigner.UpdateButtons;
 begin
   btnSave.Enabled := FEditor.HasDesign and FEditor.Modified;
+  btnCopy.Enabled := FEditor.HasDesign and (FEditor.DesignNo <> 0);
   btnDelete.Enabled := FEditor.HasDesign;
+  btnDefault.Enabled := FEditor.HasDesign and (FEditor.DesignNo <> 0) and
+                        (FEditor.DesignNo <> FDefaultNo);
   btnTestPrint.Enabled := FEditor.HasDesign;
   lbFields.Enabled := FEditor.HasDesign;
   if not FEditor.HasDesign then

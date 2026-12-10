@@ -681,6 +681,25 @@ begin
   CheckText(UniqueDesignName(' New label ', ['New label ']), 'New label 2', 'trims');
 end;
 
+// 2g: a copy's name.
+procedure CopyNames;
+var
+  Long, Name: string;
+begin
+  CheckText(CopyDesignName('Ring tag', [], 60), 'Ring tag copy', 'copy: "<name> copy"');
+  CheckText(CopyDesignName('Ring tag', ['Ring tag', 'ring tag COPY'], 60), 'Ring tag copy 2',
+            'copy: the next number, ignoring case');
+  CheckText(CopyDesignName(' Ring tag ', [], 60), 'Ring tag copy', 'copy: trims');
+  Long := StringOfChar('A', 58);
+  Name := CopyDesignName(Long, [], 60);
+  CheckText(Name, StringOfChar('A', 52) + ' copy', 'copy of a long name: cut to fit');
+  Name := CopyDesignName(Long, [Name], 60);
+  CheckText(Name, StringOfChar('A', 52) + ' copy 2', 'copy of a long name, numbered');
+  Check(Length(StringOfChar('A', 52) + ' copy 99') <= 60, 'room kept for a number up to 99');
+  CheckText(CopyDesignName(StringOfChar('A', 51) + ' B', [], 60), StringOfChar('A', 51) + ' copy',
+            'copy: no space left before "copy" when cut');
+end;
+
 { ---- designer: placing elements (2b) ---- }
 
 procedure FieldCaptions;
@@ -2761,6 +2780,7 @@ begin
     SizeRange;
     Editor;
     DesignNames;
+    CopyNames;
     FieldCaptions;
     ScaleBack;
     HitTest;

@@ -165,6 +165,11 @@ function TidyFontSize(const APoints: Double): Double;
 { ABase, or ABase followed by 2, 3, ... : the first that is not in ATaken
   (compared without case). }
 function UniqueDesignName(const ABase: string; const ATaken: TArray<string>): string;
+{ A copy's name: "<name> copy", then "<name> copy 2" and so on, not in
+  ATaken. A long name is cut so that the copy's name, with a number up to
+  99, still has at most AMaxLength characters. }
+function CopyDesignName(const AName: string; const ATaken: TArray<string>;
+  AMaxLength: Integer): string;
 
 implementation
 
@@ -728,6 +733,22 @@ begin
       Inc(N);
       Result := Format('%s %d', [Trim(ABase), N]);
     end;
+end;
+
+function CopyDesignName(const AName: string; const ATaken: TArray<string>;
+  AMaxLength: Integer): string;
+const
+  Suffix = ' copy';
+  NumberRoom = 3;   // " 99"
+var
+  Name: string;
+  Room: Integer;
+begin
+  Name := Trim(AName);
+  Room := AMaxLength - Length(Suffix) - NumberRoom;
+  if Length(Name) > Room then
+    Name := TrimRight(Copy(Name, 1, Room));
+  Result := UniqueDesignName(Name + Suffix, ATaken);
 end;
 
 end.

@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) next.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) tested and committed 2026-12-10; 2h (undo) skipped for now, so step 3 (printing) comes next.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Today the stores design and print their tags in separate label software, either 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a to 2f and the early print test done (2f zones 2026-12-10); 2g next |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | Done: 2a to 2g and the early print test (2f zones and 2g on 2026-12-10); 2h skipped for now |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -155,7 +155,7 @@ Each piece is usable on its own:
 - **2e** Barcode element (Code 128; QR / DataMatrix decision).
 - **2f** Rotation (0, 90, 180, 270) and no-print zones, for fold-over tags (two wings joined by a tail; the back wing is usually turned 180°). Built in two parts: rotation first, then the zones.
 - **2g** Design list: copy, set as default. (New, open, rename and delete came early, in 2a.) Deleting the default design must clear `LABEL_DEFAULT_DESIGN`.
-- **2h** Undo / redo, if wanted by then.
+- **2h** Undo / redo: **skipped for now** (the user, 2026-12-10). Tags are small and stores may never miss it; it belongs to a later phase, if stores ask. See "2h: undo (skipped for now)".
 
 ### 2a built (2026-12-09, tested by the user the same day)
 
@@ -456,6 +456,49 @@ Decisions made while building:
 6. Double-click the zone: nothing changes.
 7. Save, close and reopen: the zone is where it was.
 8. **Test Print**: nothing prints inside the zone (the frame stops at it too), and the zone itself doesn't print.
+
+### 2g built (2026-12-10, tested by the user the same day)
+
+- **Copy**, beside New, copies the open design as it is saved, named "<name> copy" ("<name> copy 2" when that is taken). The copy opens with its name selected, ready to type over. Changes not saved yet are offered for saving first, as when opening another design; left unsaved, they are not in the copy.
+- **Set as Default** makes the open design the store's default: the one tags will print with unless the clerk picks another (step 4). The list shows it as "<name> (default)", and the button is off while the default is open. Unsaved changes are not touched.
+- **The default design opens first** when the designer opens, and after a delete.
+- **Deleting the default design clears the default**, in the same transaction as the delete. The confirmation says it is the default.
+- **Zoom moved to the bottom bar**, beside Close, to make room for the two new buttons at the screen's smallest size.
+- Code:
+  - `TLabelDesignStore.CopyDesign` copies the saved layout in SQL (`INSERT ... SELECT`), with the same name checks as Save.
+  - `DefaultDesignNo` / `SetDefaultDesignNo` read and write APP_STATE `LABEL_DEFAULT_DESIGN` through `SPS_APP_STATE` / `SPU_APP_STATE`, on the store's own connection. A default that no longer exists reads as none.
+  - `CopyDesignName` (in `uLabelEditor`, pure) cuts a long name so the copy's name still fits 60 characters.
+- `RunLabelTests.ps1`: 1850 checks pass. Copy, the default and delete need the database: tested by hand.
+
+Decisions made while building:
+
+- **Copy works from the saved design**, so what is copied is always something that was saved, never half-typed changes.
+- **No design becomes the default on its own.** What tags print with when no default is set is decided in step 4 (probably the only design, or the clerk picks one).
+
+### 2g tests
+
+1. Open the designer: the default design opens, if one is set. Otherwise the first design opens, as before.
+2. Select the sample design and click **Set as Default**. The list shows it as "Sample tag 2.2 x 0.5 in (default)", and Set as Default turns off.
+3. Click **Copy**. "Sample tag 2.2 x 0.5 in copy" appears and opens with its name selected. Type "Ring tag" and press Tab, then Save. The list has both designs, and only the sample says "(default)".
+4. Copy the sample again: "Sample tag 2.2 x 0.5 in copy" (the first copy was renamed). Copy it once more without renaming: "... copy 2".
+5. Change something on a design without saving, then click **Copy** and answer **No**. The copy doesn't have the change, and the original is as it was saved.
+6. Open "Ring tag" and click **Set as Default**. The "(default)" mark moves to it.
+7. Close the designer and open it again: "Ring tag" opens first.
+8. Delete "Ring tag". The confirmation says it is the default design. Afterwards no design says "(default)", and Set as Default is on for every design.
+9. Make the window as small as it goes: every button in the top bar shows. Zoom is at the bottom, beside Close, and still works.
+
+### 2h: undo (skipped for now)
+
+The user decided on 2026-12-10 to leave undo for a later phase: labels are small, and stores may never use it. Closing or switching designs and answering No to "Save the changes?" already throws away everything since the last save. The proposal, kept for when a store asks:
+
+- **Undo and Redo buttons**, plus Ctrl+Z and Ctrl+Y.
+- **What is undone:** adding and removing elements; moving and resizing (mouse, arrow keys, typed box, double-click fit); font, size, bold, alignment, turn and fixed text; the label's size and name.
+- **What is not undone:** Save, New, Copy, Delete and Set as Default. They change the database, not the design on screen.
+- **A mouse drag is one step.** Each arrow-key press is one step.
+- **A new change after an undo clears Redo.**
+- **The history belongs to the open design**: about 100 steps, kept across a save, started fresh when another design opens. Undoing back to the saved design clears the "not saved" mark.
+- **In a text box, Ctrl+Z undoes that box's typing**; elsewhere it undoes the design.
+- **Built in `TLabelDesignEditor`**, which already makes every change: a snapshot of the design and the selection before each change. Nothing built so far needs to change for it.
 
 ## Step 3: printing
 
