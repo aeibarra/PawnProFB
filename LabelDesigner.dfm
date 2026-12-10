@@ -125,15 +125,16 @@ object frmLabelDesigner: TfrmLabelDesigner
       Left = 12
       Top = 4
       Width = 160
-      Height = 80
+      Height = 100
       Margins.Left = 12
       Margins.Top = 4
       Margins.Right = 8
       Margins.Bottom = 6
       Align = alTop
       Caption =
-        'Drag a field onto the label, or double-click it. Fixed text is t' +
-        'ext you type, the same on every tag.'
+        'Drag an entry onto the label, or double-click it. Fixed text is ' +
+        'the same on every tag. The barcode is the item number, for the s' +
+        'canner.'
       WordWrap = True
     end
     object lblCanvasHint: TLabel
@@ -162,9 +163,9 @@ object frmLabelDesigner: TfrmLabelDesigner
     object lbFields: TListBox
       AlignWithMargins = True
       Left = 12
-      Top = 90
+      Top = 110
       Width = 160
-      Height = 310
+      Height = 290
       Margins.Left = 12
       Margins.Top = 0
       Margins.Right = 8

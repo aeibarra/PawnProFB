@@ -130,6 +130,7 @@ uses
   uLabelRuler in 'uLabelRuler.pas',
   uLabelEditor in 'uLabelEditor.pas',
   uLabelPage in 'uLabelPage.pas',
+  uLabelBarcode in 'uLabelBarcode.pas',
   uLabelPrint in 'uLabelPrint.pas',
   LabelDesigner in 'LabelDesigner.pas' {frmLabelDesigner};
 

@@ -44,7 +44,9 @@ const
 type
   ELabelDesignError = class(Exception);
 
-  TLabelElementKind = (lekField, lekText);
+  // lekBarcode: the item's barcode (its item number, as the sale screens
+  // read it), drawn by uLabelRender; its font is not used.
+  TLabelElementKind = (lekField, lekText, lekBarcode);
   TLabelTextAlign = (ltaLeft, ltaCenter, ltaRight);
 
   { A box on the label, in millimetres from its top-left corner. }
@@ -61,9 +63,9 @@ type
   TLabelEdge = (leLeft, leTop, leRight, leBottom);
   TLabelEdges = set of TLabelEdge;
 
-  { One thing printed on the label: an item field or fixed text, in a box.
-    The text is one line, centred vertically in the box. Too long for the
-    box, it is drawn smaller, then cut (uLabelRender). }
+  { One thing printed on the label, in a box: an item field, fixed text, or
+    the item's barcode. A text is one line, centred vertically in the box.
+    Too long for the box, it is drawn smaller, then cut (uLabelRender). }
   TLabelElement = class
   private
     FKind: TLabelElementKind;
@@ -111,6 +113,7 @@ type
       const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
     function AddText(const AText: string;
       const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+    function AddBarcode(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
     { The index of the element at a point (millimetres from the label's
       top-left corner), counting AToleranceMM around each element; the one
       drawn on top when several are there. -1 when none is. }
@@ -147,7 +150,7 @@ uses
   System.Math, System.JSON, uLabelFields, uLabelUnits;
 
 const
-  KindNames: array[TLabelElementKind] of string = ('field', 'text');
+  KindNames: array[TLabelElementKind] of string = ('field', 'text', 'barcode');
   AlignNames: array[TLabelTextAlign] of string = ('left', 'center', 'right');
 
 { TLabelBounds }
@@ -267,6 +270,13 @@ begin
   Result.TopMM := ATopMM;
   Result.WidthMM := AWidthMM;
   Result.HeightMM := AHeightMM;
+  FElements.Add(Result);
+end;
+
+function TLabelDesign.AddBarcode(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+begin
+  Result := TLabelElement.Create(lekBarcode);
+  Result.Bounds := LabelBounds(ALeftMM, ATopMM, AWidthMM, AHeightMM);
   FElements.Add(Result);
 end;
 

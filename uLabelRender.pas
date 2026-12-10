@@ -8,7 +8,8 @@
 
   Two halves:
     - Layout: TLabelScale, LabelRect, ElementRect, ElementText,
-      FontHeightPixels, FitTextHeight, FontLineTooTall, and the designer's resize handles
+      FontHeightPixels, FitTextHeight, FontLineTooTall, BarcodeModuleDots,
+      BarcodeWidthMM, and the designer's resize handles
       (HandleRect, HandleAt). Plain arithmetic, checked by the console tests.
     - Painting: DrawLabel, FitElementFont, and for the designer
       DrawSelection, MeasureLabelText and LabelFontNames. GDI calls.
@@ -19,7 +20,11 @@
 
   Text too long for its box gets smaller until it fits (FitTextHeight), down
   to LabelShrinkMinFontSize; past that it is cut, ending in "...". A value is
-  never cut silently: "$12,500" cut to "$12,50" would mislead a customer. }
+  never cut silently: "$12,500" cut to "$12,50" would mislead a customer.
+
+  A barcode's bars are whole dots of the printer (BarcodeModuleDots): as
+  wide as fit in its box, never stretched, never cut. The screen shows them
+  as the PC's tag printer will print them (TLabelScale.BarDpi). }
 
 interface
 
@@ -32,6 +37,14 @@ const
   // A font whose line is more than this many times the size of its letters
   // is not offered for labels (FontLineTooTall).
   LabelMaxLineToLetterRatio = 2;
+  // The usual label printer's dots per inch. On a PC with no item tag
+  // printer the designer shows barcodes as one of these prints them: the
+  // coarsest common printer, so what fits there fits on the others.
+  CommonTagPrinterDpi = 203;
+
+  // What the designer calls the elements that are not item fields.
+  LabelFixedTextCaption = 'Fixed text';
+  LabelBarcodeCaption = 'Item barcode';
 
 type
   { How millimetres become pixels on one surface. }
@@ -39,6 +52,10 @@ type
     Dpi: Double;      // the surface's dots per inch: about 96 on screen, 203 or 300 on a label printer
     Zoom: Double;     // 1 = actual size
     Origin: TPoint;   // where the label's top-left corner goes, in pixels
+    // The printer whose dots a barcode's bars are made of: the surface
+    // itself when printing; on screen, the printer the label is shown for,
+    // so the bars look as they will print.
+    BarDpi: Double;
     function PixelsPerMM: Double;
     { A length in pixels. }
     function ToPixels(const AMM: Double): Integer;
@@ -51,7 +68,9 @@ type
     function ToMMY(AY: Integer): Double;
   end;
 
-function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint): TLabelScale;
+{ ABarDpi 0: the surface's own dots per inch (a printer). }
+function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint;
+  const ABarDpi: Double = 0): TLabelScale;
 
 { Where the label and its elements go on the surface. Edges are rounded from
   millimetres one by one, so two elements that touch in the design touch in
@@ -59,12 +78,29 @@ function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint): TLabelSca
 function LabelRect(const AScale: TLabelScale; ADesign: TLabelDesign): TRect;
 function ElementRect(const AScale: TLabelScale; AElement: TLabelElement): TRect;
 
-{ What an element shows: the item's value of its field, or its fixed text. }
+{ What an element shows: the item's value of its field, its fixed text, or
+  for a barcode the item number it holds. }
 function ElementText(AElement: TLabelElement; AValues: TLabelValues): string;
 
 { What the designer fits an element's box to: a field's sample value (the
-  name, for an unknown field), or a text's own text. }
+  name, for an unknown field), or a text's own text. A barcode: the sample
+  item number. }
 function ElementSampleText(AElement: TLabelElement): string;
+
+{ What the designer calls an element: its field's caption, "Fixed text" or
+  "Item barcode". }
+function ElementCaption(AElement: TLabelElement): string;
+
+{ A barcode of AModules modules (uLabelBarcode) in a box ABoxWidthMM wide:
+  how many dots of an ABarDpi printer each module is. As many whole dots as
+  fit with the quiet zones (BarcodeQuietModules on each side) inside the
+  box; 0 when not even one dot does. Whole dots, never stretched: bars of
+  uneven width don't scan. }
+function BarcodeModuleDots(const ABoxWidthMM, ABarDpi: Double; AModules: Integer): Integer;
+
+{ The box width, quiet zones included, for a barcode of AModules modules of
+  ADots dots of an ABarDpi printer. }
+function BarcodeWidthMM(AModules, ADots: Integer; const ABarDpi: Double): Double;
 
 { A font size in points as a character height in the surface's pixels. }
 function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Integer;
@@ -117,7 +153,9 @@ type
   TLabelDrawOption = (
     ldoLabelOutline,     // the label's edge (screen only: paper has its own)
     ldoElementFrames,    // a dotted box around each element (designer only)
-    ldoEmptyFieldNames,  // a field with no value shows its name in grey (designer only)
+    ldoHints,            // what a tag would leave blank says why (designer only): a field
+                         // with no value shows its name in grey, a barcode that can't be
+                         // drawn says why in red
     ldoEdgeFrame);       // a thin black frame just inside the label's edge (test prints)
   TLabelDrawOptions = set of TLabelDrawOption;
 
@@ -153,18 +191,23 @@ function LabelFontNames: TArray<string>;
 implementation
 
 uses
-  System.Math, System.Classes, uLabelUnits;
+  System.Math, System.Classes, uLabelUnits, uLabelBarcode;
 
 const
   PointsPerInch = 72;
 
 { TLabelScale }
 
-function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint): TLabelScale;
+function LabelScale(const ADpi, AZoom: Double; const AOrigin: TPoint;
+  const ABarDpi: Double): TLabelScale;
 begin
   Result.Dpi := ADpi;
   Result.Zoom := AZoom;
   Result.Origin := AOrigin;
+  if ABarDpi > 0 then
+    Result.BarDpi := ABarDpi
+  else
+    Result.BarDpi := ADpi;
 end;
 
 function TLabelScale.PixelsPerMM: Double;
@@ -222,6 +265,11 @@ begin
         Result := AValues.ValueOf(AElement.FieldId);
     lekText:
       Result := AElement.Text;
+    lekBarcode:
+      if AValues = nil then
+        Result := ''
+      else
+        Result := AValues.ValueOf(LabelFieldItemNumber);
   else
     Result := '';
   end;
@@ -230,13 +278,48 @@ end;
 function ElementSampleText(AElement: TLabelElement): string;
 var
   Info: TLabelFieldInfo;
+  FieldId: string;
 begin
-  if AElement.Kind = lekText then
-    Result := AElement.Text
-  else if FindLabelField(AElement.FieldId, Info) then
+  case AElement.Kind of
+    lekText:
+      exit(AElement.Text);
+    lekBarcode:
+      FieldId := LabelFieldItemNumber;
+  else
+    FieldId := AElement.FieldId;
+  end;
+  if FindLabelField(FieldId, Info) then
     Result := Info.Sample
   else
+    Result := LabelFieldCaption(FieldId);
+end;
+
+function ElementCaption(AElement: TLabelElement): string;
+begin
+  case AElement.Kind of
+    lekText:    Result := LabelFixedTextCaption;
+    lekBarcode: Result := LabelBarcodeCaption;
+  else
     Result := LabelFieldCaption(AElement.FieldId);
+  end;
+end;
+
+function BarcodeModuleDots(const ABoxWidthMM, ABarDpi: Double; AModules: Integer): Integer;
+const
+  // A box made exactly to measure (BarcodeWidthMM) may come back a hair
+  // short of it in floating point.
+  Slack = 1E-6;
+begin
+  if (AModules <= 0) or (ABarDpi <= 0) or (ABoxWidthMM <= 0) then
+    exit(0);
+  Result := Floor(ABoxWidthMM * ABarDpi / MMPerInch / (AModules + 2 * BarcodeQuietModules) + Slack);
+end;
+
+function BarcodeWidthMM(AModules, ADots: Integer; const ABarDpi: Double): Double;
+begin
+  if ABarDpi <= 0 then
+    exit(0);
+  Result := (AModules + 2 * BarcodeQuietModules) * ADots * MMPerInch / ABarDpi;
 end;
 
 function FontHeightPixels(const AScale: TLabelScale; const ASizePt: Double): Integer;
@@ -375,6 +458,61 @@ begin
   DrawText(ACanvas.Handle, PChar(AText), Length(AText), R, Flags);
 end;
 
+{ AValue's barcode, centred in the element's box with its quiet zones inside
+  the box, as tall as the box. Each module is BarcodeModuleDots dots of
+  AScale.BarDpi: on a printer, whole dots of its own; on screen, those dots
+  at the screen's scale, each bar at least a pixel so none vanishes when
+  zoomed out.
+  A value Code 128 can't hold, or a box too narrow, prints nothing: a broken
+  barcode is worse than none. With AHints the designer says why instead. }
+procedure DrawElementBarcode(ACanvas: TCanvas; AElement: TLabelElement; const AValue: string;
+  const AScale: TLabelScale; AHints: Boolean);
+var
+  Modules: TBarcodeModules;
+  Dots, First, Last, X0, BarLeft, BarRight: Integer;
+  BarsMM, ModulePx: Double;
+  R: TRect;
+begin
+  if not Code128Modules(AValue, Modules) then
+    begin
+      if AHints then
+        DrawElementText(ACanvas, AElement, Format('Can''t make a barcode of "%s"', [AValue]),
+                        AScale, clRed);
+      exit;
+    end;
+  Dots := BarcodeModuleDots(AElement.WidthMM, AScale.BarDpi, Length(Modules));
+  if Dots = 0 then
+    begin
+      if AHints then
+        DrawElementText(ACanvas, AElement, 'Barcode doesn''t fit: make the box wider',
+                        AScale, clRed);
+      exit;
+    end;
+
+  R := ElementRect(AScale, AElement);
+  BarsMM := Length(Modules) * Dots * MMPerInch / AScale.BarDpi;
+  X0 := AScale.ToX(AElement.LeftMM + (AElement.WidthMM - BarsMM) / 2);
+  // Exactly Dots on the printer, where BarDpi is its own dots per inch.
+  ModulePx := Dots * AScale.Dpi * AScale.Zoom / AScale.BarDpi;
+  ACanvas.Brush.Style := bsSolid;
+  ACanvas.Brush.Color := clBlack;
+  First := 0;
+  while First < Length(Modules) do
+    if not Modules[First] then
+      Inc(First)
+    else
+      begin
+        Last := First;
+        while (Last + 1 < Length(Modules)) and Modules[Last + 1] do
+          Inc(Last);
+        // Each edge from the barcode's start, so the bars never drift.
+        BarLeft := X0 + Round(First * ModulePx);
+        BarRight := Max(X0 + Round((Last + 1) * ModulePx), BarLeft + 1);
+        ACanvas.FillRect(Rect(BarLeft, R.Top, BarRight, R.Bottom));
+        First := Last + 1;
+      end;
+end;
+
 procedure DrawElementFrame(ACanvas: TCanvas; AElement: TLabelElement; const AScale: TLabelScale);
 var
   R: TRect;
@@ -425,10 +563,15 @@ begin
     for E in ADesign.Elements do
       begin
         Text := ElementText(E, AValues);
-        if Text <> '' then
-          DrawElementText(ACanvas, E, Text, AScale, clBlack)
-        else if (ldoEmptyFieldNames in AOptions) and (E.Kind = lekField) then
-          DrawElementText(ACanvas, E, LabelFieldCaption(E.FieldId), AScale, clGray);
+        if Text = '' then
+          begin
+            if (ldoHints in AOptions) and (E.Kind in [lekField, lekBarcode]) then
+              DrawElementText(ACanvas, E, ElementCaption(E), AScale, clGray);
+          end
+        else if E.Kind = lekBarcode then
+          DrawElementBarcode(ACanvas, E, Text, AScale, ldoHints in AOptions)
+        else
+          DrawElementText(ACanvas, E, Text, AScale, clBlack);
       end;
 
     if ldoElementFrames in AOptions then

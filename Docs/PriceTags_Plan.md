@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode) next.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f (rotation) next.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Today the stores design and print their tags in separate label software, either 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a, 2b, 2c, the early print test and 2d done 2026-12-09 |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a to 2e and the early print test done 2026-12-09 |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -50,7 +50,7 @@ All label units start with `uLabel` so they sort together.
 |---|---|---|---|
 | `uLabelDesign.pas` | `TLabelDesign` (name, width and height in mm, no-print zones, elements) and `TLabelElement` (kind, field, position, size, font, alignment, rotation). JSON save and load | System units only | VCL, database |
 | `uLabelFields.pas` | The list of item fields a label can show: id, caption for the designer, sample value. `TLabelValues`: field id → text, for one item | System units only | VCL, database |
-| `uLabelBarcode.pas` | Barcode encoding: turns a value into bars (Code 128 first). Behind a small interface so a library can be added for QR / DataMatrix | System units only | VCL, database |
+| `uLabelBarcode.pas` | Barcode encoding: turns a value into bars (Code 128, built in 2e). A 2D code (QR / DataMatrix) would be added here as its own function | System units only | VCL, database |
 | `uLabelRender.pas` | Draws a design + values onto a `TCanvas` at a given DPI and zoom. Designer mode also draws guides (no-print zones, selection) | Design, fields, barcode, `Vcl.Graphics` | Database, forms |
 | `uLabelItemData.pas` | Reads one or many items and fills `TLabelValues` (joins the J lookups, formats price and weight) | Fields, `DM.ConnFB` | Forms, drawing |
 | `uLabelDesignStore.pas` | Lists, loads, saves, copies and deletes designs in `LABEL_DESIGNS`; the store's default design | Design, `DM.ConnFB` | Forms, drawing |
@@ -82,7 +82,7 @@ Left out on purpose: **cost**. Customers read the tags. Some jewelers print the 
 - **Code 128** (numeric set C) is simple to write ourselves. Six digits come to about 68 bar widths.
   - One printer dot per bar width at 203 dpi (0.125 mm) is about 8.5 mm plus the blank margins. Many scanners struggle with bars that thin.
   - Two dots (0.25 mm) is about 17 mm plus margins: wider than a typical 12–13 mm tag wing, unless the barcode runs along the wing's long side.
-- **QR or DataMatrix** fit a small square much better, but need a 2D scanner and a barcode library (license to check). Decide in step 2e, after asking which scanners the stores have.
+- **QR or DataMatrix** fit a small square much better, but need a 2D scanner and a barcode library (license to check). Still to decide, after asking which scanners the stores have; 2e built Code 128 only (see "2e built").
 - Bar widths are always whole printer dots; the drawing code rounds them, never stretches them.
 
 ### Design storage (schema)
@@ -354,6 +354,43 @@ Decisions made while building:
 10. **Shrinking:** select the "Thank you" text and drag its right handle to the left → the text gets smaller as the box narrows. Keep going → it stops shrinking and ends with "…".
 11. Show an item with a long description in a narrow description box → smaller text, or "…" if far too long.
 12. Save, close, reopen → fonts, sizes, bold, alignment and texts are kept. **Test Print** to PDF → the print matches the screen.
+
+### 2e built (2026-12-09, tested by the user the same day)
+
+- **Item barcode** is the second entry of the field list, after Fixed text (named so at the user's request: "Barcode" alone didn't say what it holds). Double-click it or drag it onto the label: the item's barcode, about 22 x 5 mm (bars of about 0.25 mm). It holds the item number exactly as the sale screens scan it (`INV_ITEM_BARCODE`).
+- **Code 128, written by us** (`uLabelBarcode`): digits two to a symbol (set C), any other character one to a symbol (set B), switching as the standard recommends (ISO/IEC 15417, annex E). "062086" is 68 modules.
+- **The bars are whole printer dots**: as many dots per module as fit in the box, never stretched. The quiet zones (10 modules on each side) are inside the box; the bars are centred and as tall as the box.
+- **The screen shows the bars as this PC's item tag printer will print them.** Its dots per inch are read when the designer opens. A PC with no tag printer shows them for a 203 dpi printer, the coarsest common one.
+- A barcode has no font or alignment: the format bar is greyed out when one is selected. Double-click leaves its box as it is.
+- **A barcode that can't be drawn leaves the tag blank there**, and the designer says why in red: "Barcode doesn't fit: make the box wider", or "Can't make a barcode of ..." (a character Code 128 can't hold, such as an accent). With no item number it shows "Item barcode" in grey, like an empty field.
+- Code:
+  - `uLabelBarcode`: `Code128Symbols`, `Code128Modules`.
+  - `uLabelRender`: `BarcodeModuleDots` and `BarcodeWidthMM` (pure), `ElementCaption`, `TLabelScale.BarDpi`; `ldoEmptyFieldNames` is now `ldoHints`.
+  - `TLabelDesign.AddBarcode`, `TLabelDesignEditor.AddBarcode`; the editor's font, alignment, text and fit operations leave a barcode alone.
+- `RunLabelTests.ps1`: 1726 checks pass.
+
+Decisions made while building:
+
+- **Code 128 only, for now.** QR and DataMatrix wait for the stores' answer about their scanners, and are worth building only if Code 128 doesn't fit their tags.
+- **No number printed under the bars.** The store places an Item number field where it wants one, in its own font and size.
+- **The quiet zones are inside the box**, so whatever is placed beside the box, the scanner still finds the barcode.
+- **The widest whole-dot bars that fit.** On the sample tag's wing (12.4 mm), "062086" gets bars of one dot: 0.125 mm at 203 dpi, 0.085 mm at 300 dpi. That is thin, and many scanners struggle with it (see Barcode above). A barcode along the whole tag, or turned on the wing (2f), gets wider bars.
+- **The design format stays 1.** An older PawnPro refuses a design with a barcode, saying to update PawnPro (it doesn't know the kind); designs without one still open there.
+- **Checked:**
+  - The Code 128 table matches reportlab's, symbol by symbol.
+  - 2,010 values encoded here decode back exactly, check symbol included, with reportlab's table.
+  - Bars drawn at 203, 300 and 600 dpi are exactly 2, 3 and 6 dots per module.
+  - Not yet checked: a real scanner (2e tests, step 7).
+
+### 2e tests
+
+1. Double-click **Item barcode** in the field list → a barcode in the middle of the label, about 22 x 5 mm (0.87 x 0.2 in), selected. The format bar is greyed out.
+2. Drag its right handle to the left → the bars get thinner in steps (fewer dots each) and stay centred. Keep going → "Barcode doesn't fit: make the box wider" in red. Widen it again → the bars come back.
+3. Zoom from 100 % to 800 % → the same bars, only bigger.
+4. Type a real item's number + Enter → its barcode. An item number with letters (from the old system) gets a barcode too.
+5. Double-click the barcode → its box doesn't change. Arrow keys, typed Left/Top/Width/Height and Remove work as for any element.
+6. Save, close, reopen → the barcode is kept.
+7. **Test Print** to the Epson, with a real item shown → in **Sell Items**, scan the printed barcode → that item is found. Try a wide barcode, then a narrow one with one-dot bars, to see what the scanner can read.
 
 ## Step 3: printing
 

@@ -140,7 +140,8 @@ type
     FStore: TLabelDesignStore;
     FEditor: TLabelDesignEditor;
     FDesigns: TArray<TLabelDesignInfo>;
-    FFields: TArray<TLabelFieldInfo>;   // lbFields shows "Fixed text", then these in order
+    FFields: TArray<TLabelFieldInfo>;   // lbFields shows "Fixed text", "Item barcode", then these in order
+    FBarDpi: Double;                    // barcodes show as this PC's tag printer prints them
     FFontNames: TArray<string>;         // the fonts on this PC (cbFont's list)
     FValues: TLabelValues;     // the item shown, or the sample values
     FItemText: string;         // what the status line says about FValues
@@ -202,7 +203,8 @@ implementation
 {$R *.dfm}
 
 uses
-  System.Math, System.StrUtils, PawnDM, uPawnDialogs, uPrinting, uLabelItemData, uLabelRuler, uLabelPage, uLabelPrint;
+  System.Math, System.StrUtils, PawnDM, uPawnDialogs, uPrinting, uLabelItemData, uLabelRuler, uLabelPage,
+  uLabelPrint, uLabelBarcode;
 
 const
   IniSection = 'LabelDesigner';                 // per-user settings
@@ -225,19 +227,34 @@ const
   DefaultZoomIndex = 2;                         // 400 %: tags are tiny
   SampleItemText = 'Sample values. Type an item number to see a real item.';
 
-  // The field list's first entry adds fixed text, starting as NewTextDefault.
+  // The field list: fixed text (starting as NewTextDefault), the barcode,
+  // then the item fields.
   FixedTextIndex = 0;
-  FixedTextCaption = 'Fixed text';
+  BarcodeIndex = 1;
+  FirstFieldIndex = 2;
   NewTextDefault = 'Text';
+  // A new barcode's box: bars of about this width (in whole dots of the
+  // tag printer), and this tall.
+  NewBarcodeBarMM = 0.25;
+  NewBarcodeHeightMM = 5;
 
-// What the Selected box calls an element (a fixed text's own text is in the
-// Text box under it).
-function ElementCaption(AElement: TLabelElement): string;
+{ The dots per inch barcodes are shown with: this PC's item tag printer's,
+  or a common tag printer's when it has none, it is not installed, or its
+  driver fails (only the preview depends on it: designing must still work). }
+function TagPrinterDpi: Double;
+var
+  Page: TLabelPage;
 begin
-  if AElement.Kind = lekField then
-    Result := LabelFieldCaption(AElement.FieldId)
-  else
-    Result := FixedTextCaption;
+  Result := CommonTagPrinterDpi;
+  if (AppPrinterSettings.TagPrinter = '') or not PrinterInstalled(AppPrinterSettings.TagPrinter) then
+    exit;
+  try
+    if ReadLabelPage(AppPrinterSettings.TagPrinter, Page) and (Page.DpiX > 0) then
+      Result := Page.DpiX;
+  except
+    on Exception do
+      Result := CommonTagPrinterDpi;
+  end;
 end;
 
 { ---- setup ---- }
@@ -253,11 +270,13 @@ begin
   FItemText := SampleItemText;
 
   FFields := LabelFields;
-  lbFields.Items.Add(FixedTextCaption);
+  lbFields.Items.Add(LabelFixedTextCaption);
+  lbFields.Items.Add(LabelBarcodeCaption);
   for Info in FFields do
     lbFields.Items.Add(Info.Caption);
   FFontNames := LabelFontNames;
   cbFont.Items.AddStrings(FFontNames);
+  FBarDpi := TagPrinterDpi;
 
   FUnit := LabelUnitFromText(DM.RegIniFile.ReadString(IniSection, IniKeyUnits, LabelUnitAbbr[luInch]));
   cbUnits.ItemIndex := Ord(FUnit);
@@ -683,7 +702,7 @@ var
 begin
   Result := True;
   Elem := FEditor.Selected;
-  if Elem = nil then
+  if (Elem = nil) or (Elem.Kind = lekBarcode) then   // a barcode has no font
     exit;
 
   if not FindFontName(cbFont.Text, FontName) then
@@ -935,14 +954,17 @@ var
   Elem: TLabelElement;
   Edit: TEdit;
   Control: TControl;
-  Has: Boolean;
+  Has, HasFont: Boolean;
 begin
   Elem := FEditor.Selected;
   Has := Elem <> nil;
-  for Control in TArray<TControl>.Create(edElemLeft, edElemTop, edElemWidth, edElemHeight, btnRemove,
-                                         cbFont, cbSize, btnBold, btnAlignLeft, btnAlignCenter,
-                                         btnAlignRight) do
+  HasFont := Has and (Elem.Kind <> lekBarcode);
+  for Control in TArray<TControl>.Create(edElemLeft, edElemTop, edElemWidth, edElemHeight,
+                                         btnRemove) do
     Control.Enabled := Has;
+  for Control in TArray<TControl>.Create(cbFont, cbSize, btnBold, btnAlignLeft, btnAlignCenter,
+                                         btnAlignRight) do
+    Control.Enabled := HasFont;
   edElemText.Enabled := Has and (Elem.Kind = lekText);
   if not Has then
     begin
@@ -965,6 +987,15 @@ begin
   edElemTop.Text := FormatLength(Elem.TopMM, FUnit);
   edElemWidth.Text := FormatLength(Elem.WidthMM, FUnit);
   edElemHeight.Text := FormatLength(Elem.HeightMM, FUnit);
+  if not HasFont then
+    begin
+      // A barcode: always centred, in no font.
+      cbFont.Text := '';
+      cbSize.Text := '';
+      btnBold.Down := False;
+      btnAlignCenter.Down := True;
+      exit;
+    end;
   cbFont.Text := Elem.FontName;
   cbSize.Text := FormatFontSize(Elem.FontSize);
   btnBold.Down := Elem.Bold;
@@ -981,28 +1012,40 @@ end;
 { The field list's entry AListIndex goes on the label, centred on the point.
   A field is sized to its sample value in the default font, and the arrow
   keys move it straight away. Fixed text starts as "Text", selected in the
-  Text box for the store to type over. }
+  Text box for the store to type over. A barcode is sized for the sample
+  item number in bars of about NewBarcodeBarMM. }
 procedure TfrmLabelDesigner.AddListItemAt(AListIndex: Integer; const AXMM, AYMM: Double);
 var
   Info: TLabelFieldInfo;
   TextW, TextH: Double;
+  Modules: TBarcodeModules;
+  Dots: Integer;
 begin
-  if not FEditor.HasDesign or (AListIndex < 0) or (AListIndex > Length(FFields)) then
+  if not FEditor.HasDesign or (AListIndex < 0) or (AListIndex >= FirstFieldIndex + Length(FFields)) then
     exit;
-  if AListIndex = FixedTextIndex then
-    begin
-      MeasureLabelText(DefaultLabelFontName, DefaultLabelFontSize, False, NewTextDefault, TextW, TextH);
-      FEditor.AddText(NewTextDefault, AXMM, AYMM, TextW, TextH);
-      edElemText.SetFocus;
-      edElemText.SelectAll;
-    end
+  case AListIndex of
+    FixedTextIndex:
+      begin
+        MeasureLabelText(DefaultLabelFontName, DefaultLabelFontSize, False, NewTextDefault, TextW, TextH);
+        FEditor.AddText(NewTextDefault, AXMM, AYMM, TextW, TextH);
+        edElemText.SetFocus;
+        edElemText.SelectAll;
+      end;
+    BarcodeIndex:
+      begin
+        FindLabelField(LabelFieldItemNumber, Info);
+        Code128Modules(Info.Sample, Modules);
+        Dots := Max(1, Round(NewBarcodeBarMM * FBarDpi / MMPerInch));
+        FEditor.AddBarcode(AXMM, AYMM, BarcodeWidthMM(Length(Modules), Dots, FBarDpi),
+                           NewBarcodeHeightMM);
+        FocusCanvas;
+      end;
   else
-    begin
-      Info := FFields[AListIndex - 1];
-      MeasureLabelText(DefaultLabelFontName, DefaultLabelFontSize, False, Info.Sample, TextW, TextH);
-      FEditor.AddField(Info.Id, AXMM, AYMM, TextW, TextH);
-      FocusCanvas;
-    end;
+    Info := FFields[AListIndex - FirstFieldIndex];
+    MeasureLabelText(DefaultLabelFontName, DefaultLabelFontSize, False, Info.Sample, TextW, TextH);
+    FEditor.AddField(Info.Id, AXMM, AYMM, TextW, TextH);
+    FocusCanvas;
+  end;
 end;
 
 // Double-click: it goes in the middle of the label.
@@ -1081,14 +1124,15 @@ begin
     StartDrag(cdMove, X, Y);
 end;
 
-// The box fits the element's sample text in its own font, as when it was added.
+// The box fits the element's sample text in its own font, as when it was
+// added. A barcode keeps its box.
 procedure TfrmLabelDesigner.FitSelected;
 var
   Elem: TLabelElement;
   TextW, TextH: Double;
 begin
   Elem := FEditor.Selected;
-  if Elem = nil then
+  if (Elem = nil) or (Elem.Kind = lekBarcode) then
     exit;
   MeasureLabelText(Elem.FontName, Elem.FontSize, Elem.Bold, ElementSampleText(Elem), TextW, TextH);
   FEditor.FitSelectedToText(TextW, TextH);
@@ -1277,12 +1321,13 @@ begin
 end;
 
 // Actual size on this monitor at 100 %; the label starts past the rulers.
+// Barcodes as the tag printer will print them.
 function TfrmLabelDesigner.CanvasScale: TLabelScale;
 var
   Origin: Integer;
 begin
   Origin := ScreenPx(RulerBandAt96 + CanvasGapAt96);
-  Result := LabelScale(CurrentPPI, FZoom, Point(Origin, Origin));
+  Result := LabelScale(CurrentPPI, FZoom, Point(Origin, Origin), FBarDpi);
 end;
 
 // Only the size changes: the paint box's place is the scroll position.
@@ -1334,7 +1379,7 @@ begin
                   FEditor.Design.WidthMM, FEditor.Design.HeightMM, FUnit,
                   ScreenPx(RulerBandAt96), ScreenPx(RulerFontAt96));
   DrawLabel(pbLabel.Canvas, FEditor.Design, FValues, Scale,
-            [ldoLabelOutline, ldoElementFrames, ldoEmptyFieldNames]);
+            [ldoLabelOutline, ldoElementFrames, ldoHints]);
   if FEditor.Selected <> nil then
     DrawSelection(pbLabel.Canvas, Scale, FEditor.Selected, ScreenPx(HandleSizeAt96));
 end;

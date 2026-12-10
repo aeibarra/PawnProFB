@@ -5,8 +5,10 @@
   arithmetic and drawing (uLabelRender), and the designer's units, rulers and
   editor (uLabelUnits, uLabelRuler, uLabelEditor: label setup, then placing,
   selecting, moving, resizing and removing elements, fonts, alignment and
-  fixed text), text too long for its box, and the printer's page and fit
-  warnings (uLabelPage). Run after any change to the uLabel* units:
+  fixed text), text too long for its box, the printer's page and fit
+  warnings (uLabelPage), and barcodes (uLabelBarcode: Code 128, checked
+  against reportlab's tables; bars in whole printer dots). Run after any
+  change to the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
 
@@ -23,7 +25,8 @@ uses
   uLabelUnits in '..\..\uLabelUnits.pas',
   uLabelRuler in '..\..\uLabelRuler.pas',
   uLabelEditor in '..\..\uLabelEditor.pas',
-  uLabelPage in '..\..\uLabelPage.pas';
+  uLabelPage in '..\..\uLabelPage.pas',
+  uLabelBarcode in '..\..\uLabelBarcode.pas';
 
 var
   Checks: Integer;
@@ -211,7 +214,7 @@ begin
     Refused('{"format":2,"widthMM":50,"heightMM":20}', 'newer format');
     Refused('{"format":1,"widthMM":0,"heightMM":20}', 'zero width');
     Refused('{"format":1,"widthMM":400,"heightMM":20}', 'too wide');
-    Refused('{"format":1,"widthMM":50,"heightMM":20,"elements":[{"kind":"barcode","widthMM":5,"heightMM":5}]}',
+    Refused('{"format":1,"widthMM":50,"heightMM":20,"elements":[{"kind":"qrcode","widthMM":5,"heightMM":5}]}',
             'unknown kind');
     Refused('{"format":1,"widthMM":50,"heightMM":20,"elements":[{"kind":"text","widthMM":0,"heightMM":5}]}',
             'element with no width');
@@ -928,7 +931,7 @@ begin
 
     DrawLabel(Bmp.Canvas, D, Values, S, []);
     CheckInt(NonWhiteOnLabel, 0, 'empty field: nothing printed');
-    DrawLabel(Bmp.Canvas, D, Values, S, [ldoEmptyFieldNames]);
+    DrawLabel(Bmp.Canvas, D, Values, S, [ldoHints]);
     Check(NonWhiteOnLabel > 0, 'empty field: the designer shows its name');
   finally
     Values.Free;
@@ -1744,6 +1747,416 @@ begin
   end;
 end;
 
+{ ---- 2e: barcodes ---- }
+
+// Modules as bar and space widths ('2112...'), as reportlab writes them.
+function ModuleWidths(const AModules: TBarcodeModules): string;
+var
+  i, Run: Integer;
+begin
+  Result := '';
+  i := 0;
+  while i < Length(AModules) do
+    begin
+      Run := 0;
+      while (i + Run < Length(AModules)) and (AModules[i + Run] = AModules[i]) do
+        Inc(Run);
+      Result := Result + IntToStr(Run);
+      Inc(i, Run);
+    end;
+end;
+
+function SymbolsText(const ASymbols: TArray<Integer>): string;
+var
+  S: Integer;
+begin
+  Result := '';
+  for S in ASymbols do
+    Result := Result + IntToStr(S) + ' ';
+  Result := Trim(Result);
+end;
+
+procedure BarcodeEncoding;
+var
+  Sym, k, Bars, Spaces: Integer;
+  P, Problem: string;
+  Seen: TList<string>;
+  Symbols: TArray<Integer>;
+  Modules: TBarcodeModules;
+
+  procedure CheckSymbols(const AValue, AExpected: string);
+  begin
+    Check(Code128Symbols(AValue, Symbols), AValue + ': can be a barcode');
+    CheckText(SymbolsText(Symbols), AExpected, AValue + ': symbols');
+  end;
+
+  procedure CheckWidths(const AValue, AExpected: string);
+  begin
+    Check(Code128Modules(AValue, Modules), AValue + ': has modules');
+    CheckText(ModuleWidths(Modules), AExpected, AValue + ': bars and spaces as reportlab draws them');
+  end;
+
+begin
+  // The table: 107 different symbols, each 11 modules (the stop 13), bars
+  // of an even total width and spaces of an odd one (the standard's own
+  // check on every symbol). Compared one by one with reportlab's table when
+  // written.
+  Problem := '';
+  Seen := TList<string>.Create;
+  try
+    for Sym := 0 to 106 do
+      begin
+        P := Code128Pattern(Sym);
+        if Seen.Contains(P) then
+          Problem := Problem + Format(' %d repeats', [Sym]);
+        Seen.Add(P);
+        Bars := 0;
+        Spaces := 0;
+        for k := 1 to Length(P) do
+          if Odd(k) then
+            Inc(Bars, Ord(P[k]) - Ord('0'))
+          else
+            Inc(Spaces, Ord(P[k]) - Ord('0'));
+        if Sym < 106 then
+          begin
+            if (Length(P) <> 6) or (Bars + Spaces <> 11) or Odd(Bars) or not Odd(Spaces) then
+              Problem := Problem + Format(' %d is %s', [Sym, P]);
+          end
+        else if (Length(P) <> 7) or (Bars + Spaces <> 13) then
+          Problem := Problem + ' the stop is ' + P;
+      end;
+  finally
+    Seen.Free;
+  end;
+  CheckText(Problem, '', 'the symbol table');
+  CheckText(Code128Pattern(-1) + Code128Pattern(107), '', 'no symbol outside the table');
+
+  // Symbols worked out by hand from the standard's annex E; reportlab
+  // gives the same for all but 'A12345B' (it keeps a run of 5 digits in
+  // the middle in set B: as wide, also valid).
+  CheckSymbols('062086', '105 6 20 86 100 106');              // the item number: all set C
+  CheckSymbols('PJJ123C', '104 48 42 42 17 18 19 35 55 106'); // 3 digits: set B
+  CheckSymbols('12345', '105 12 34 100 21 54 106');           // odd digits: the last in set B
+  CheckSymbols('AB1234', '104 33 34 99 12 34 102 106');       // 4 digits at the end: set C
+  CheckSymbols('A12345B', '104 33 17 99 23 45 100 34 78 106');// odd run: set C after its first digit
+  CheckSymbols('12', '105 12 14 106');                        // exactly two digits: set C
+  CheckSymbols('1', '104 17 18 106');
+  CheckSymbols('123', '104 17 18 19 8 106');
+
+  // Whole barcodes as reportlab draws them.
+  CheckWidths('062086', '2112321222132212314112121141312331112');
+  CheckWidths('PJJ123C', '2112143131211121331121331232212232112211321313213113212331112');
+  CheckWidths('12345', '2112321122321311231141312132123111232331112');
+  CheckWidths('1', '2112141232212232112331112');
+  CheckInt(Length(Modules), 11 * 3 + 13, '"1": three symbols and the stop');
+  Check(Modules[0] and Modules[High(Modules)], 'starts and ends with a bar');
+
+  Check(Code128Modules('062086', Modules), 'the sample item number');
+  CheckInt(Length(Modules), 68, 'six digits: 68 modules');
+
+  // What Code 128 set B can't hold.
+  Check(not Code128Symbols('', Symbols) and (Symbols = nil), 'empty: no barcode');
+  Check(not Code128Modules('', Modules) and (Modules = nil), 'empty: no modules');
+  Check(not Code128Symbols('12'#9'34', Symbols), 'a tab: no barcode');
+  Check(not Code128Symbols('Niño', Symbols), 'not ASCII: no barcode');
+  Check(not Code128Symbols('A'#127, Symbols), 'DEL: no barcode');
+  Check(Code128Symbols(' ~', Symbols), 'space and ~, the ends of set B');
+end;
+
+procedure BarcodeLayout;
+const
+  Dpis: array[0..2] of Integer = (203, 300, 600);
+var
+  Dpi, Dots: Integer;
+  Wrong: string;
+begin
+  // 68 modules (the sample item number) + 2 x 10 quiet = 88.
+  CheckNum(BarcodeWidthMM(68, 2, 203), 88 * 2 * MMPerInch / 203, 'two dots at 203 dpi');
+  CheckNum(BarcodeWidthMM(68, 1, 0), 0, 'no printer, no width');
+  CheckInt(BarcodeModuleDots(22.1, 203, 68), 2, '22.1 mm at 203 dpi: two dots');
+  CheckInt(BarcodeModuleDots(22.0, 203, 68), 1, '22.0 mm: a hair short of two dots, so one');
+  CheckInt(BarcodeModuleDots(12.4, 203, 68), 1, 'the sample tag''s wing, 203 dpi: one dot');
+  CheckInt(BarcodeModuleDots(12.4, 300, 68), 1, 'the wing at 300 dpi: one dot');
+  CheckInt(BarcodeModuleDots(12.4, 600, 68), 3, 'the wing at 600 dpi: three dots');
+  CheckInt(BarcodeModuleDots(10.9, 203, 68), 0, '10.9 mm at 203 dpi: doesn''t fit');
+  CheckInt(BarcodeModuleDots(11.1, 203, 68), 1, '11.1 mm at 203 dpi: fits');
+  CheckInt(BarcodeModuleDots(0, 203, 68), 0, 'no box');
+  CheckInt(BarcodeModuleDots(20, 0, 68), 0, 'no printer');
+  CheckInt(BarcodeModuleDots(20, 203, 0), 0, 'no modules');
+
+  // A box made exactly to measure gives back its dots, at every printer.
+  Wrong := '';
+  for Dpi in Dpis do
+    for Dots := 1 to 12 do
+      if BarcodeModuleDots(BarcodeWidthMM(68, Dots, Dpi), Dpi, 68) <> Dots then
+        Wrong := Wrong + Format(' %d dots at %d dpi', [Dots, Dpi]);
+  CheckText(Wrong, '', 'exact boxes give back their dots');
+end;
+
+// A barcode drawn at a printer's dots: every bar a whole number of dots,
+// exactly as the symbols say, inside its box with the quiet zones blank.
+procedure BarcodeDrawing;
+const
+  Reference = '2112321222132212314112121141312331112';   // '062086', reportlab
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  Values: TLabelValues;
+
+  function RunsAt(const AScale: TLabelScale; AElement: TLabelElement;
+    out AFirstBlack, ALastBlack: Integer): string;
+  var
+    R: TRect;
+    X, Y, Run: Integer;
+    Black: Boolean;
+  begin
+    R := ElementRect(AScale, AElement);
+    Y := (R.Top + R.Bottom) div 2;
+    AFirstBlack := -1;
+    ALastBlack := -1;
+    for X := R.Left to R.Right - 1 do
+      if Bmp.Canvas.Pixels[X, Y] = clBlack then
+        begin
+          if AFirstBlack < 0 then
+            AFirstBlack := X;
+          ALastBlack := X;
+        end;
+    Result := '';
+    X := AFirstBlack;
+    while (X >= 0) and (X <= ALastBlack) do
+      begin
+        Black := Bmp.Canvas.Pixels[X, Y] = clBlack;
+        Run := 0;
+        while (X + Run <= ALastBlack) and ((Bmp.Canvas.Pixels[X + Run, Y] = clBlack) = Black) do
+          Inc(Run);
+        Result := Result + IntToStr(Run) + ' ';
+        Inc(X, Run);
+      end;
+    Result := Trim(Result);
+  end;
+
+  function Scaled(const AWidths: string; ADots: Integer): string;
+  var
+    C: Char;
+  begin
+    Result := '';
+    for C in AWidths do
+      Result := Result + IntToStr((Ord(C) - Ord('0')) * ADots) + ' ';
+    Result := Trim(Result);
+  end;
+
+  procedure AtPrinter(ADpi, AExpectedDots: Integer);
+  var
+    S: TLabelScale;
+    E: TLabelElement;
+    R: TRect;
+    First, Last: Integer;
+    Name: string;
+  begin
+    Name := Format('%d dpi: ', [ADpi]);
+    S := LabelScale(ADpi, 1, Point(10, 10));
+    E := D.Elements[0];
+    R := ElementRect(S, E);
+    Bmp.SetSize(LabelRect(S, D).Right + 10, LabelRect(S, D).Bottom + 10);
+    Bmp.Canvas.Brush.Color := clFuchsia;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    DrawLabel(Bmp.Canvas, D, Values, S, []);
+
+    CheckInt(BarcodeModuleDots(E.WidthMM, ADpi, 68), AExpectedDots, Name + 'dots per module');
+    CheckText(RunsAt(S, E, First, Last), Scaled(Reference, AExpectedDots),
+              Name + 'every bar and space exactly as many dots as the symbols say');
+    Check(First - R.Left >= 10 * AExpectedDots, Name + 'quiet zone on the left, inside the box');
+    Check(R.Right - 1 - Last >= 10 * AExpectedDots, Name + 'quiet zone on the right, inside the box');
+    Check(Abs((First - R.Left) - (R.Right - 1 - Last)) <= 1, Name + 'centred in its box');
+    CheckInt(Bmp.Canvas.Pixels[First, R.Top], clBlack, Name + 'a bar starts at the box''s top');
+    CheckInt(Bmp.Canvas.Pixels[First, R.Bottom - 1], clBlack, Name + 'and reaches its bottom');
+    CheckInt(Bmp.Canvas.Pixels[First, R.Top - 1], clWhite, Name + 'nothing above the box');
+    CheckInt(Bmp.Canvas.Pixels[First, R.Bottom], clWhite, Name + 'nothing below the box');
+  end;
+
+var
+  S: TLabelScale;
+  First, Last: Integer;
+  ModulePx: Double;
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  Values := CreateSampleLabelValues;         // item number 062086
+  try
+    Bmp.PixelFormat := pf24bit;
+    D.WidthMM := 30;
+    D.HeightMM := 10;
+    D.AddBarcode(2, 2, 26, 6);
+    AtPrinter(203, 2);                         // 26 mm = 207 dots: 2 per module
+    AtPrinter(300, 3);                         // 307 dots: 3
+    AtPrinter(600, 6);                         // 614 dots: 6
+
+    // On screen at 400 %, shown for a 203 dpi printer: the same bars, two
+    // printer dots each, at the screen's scale.
+    S := LabelScale(96, 4, Point(10, 10), 203);
+    Bmp.SetSize(LabelRect(S, D).Right + 10, LabelRect(S, D).Bottom + 10);
+    DrawLabel(Bmp.Canvas, D, Values, S, [ldoHints]);
+    RunsAt(S, D.Elements[0], First, Last);
+    ModulePx := 2 * 96 * 4 / 203;
+    Check(Abs((Last + 1 - First) - 68 * ModulePx) <= 1, 'screen: as wide as the printer''s bars');
+  finally
+    Values.Free;
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
+// A barcode that can't be drawn leaves the tag blank there; the designer
+// says why.
+procedure BarcodeHints;
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  Values: TLabelValues;
+  S: TLabelScale;
+  LabelR: TRect;
+
+  function Count(AColor: TColor; ANotWhite: Boolean): Integer;
+  var
+    X, Y: Integer;
+    C: TColor;
+  begin
+    Result := 0;
+    for Y := LabelR.Top to LabelR.Bottom - 1 do
+      for X := LabelR.Left to LabelR.Right - 1 do
+        begin
+          C := Bmp.Canvas.Pixels[X, Y];
+          if (ANotWhite and (C <> clWhite)) or (not ANotWhite and (C = AColor)) then
+            Inc(Result);
+        end;
+  end;
+
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  Values := TLabelValues.Create;
+  try
+    Bmp.PixelFormat := pf24bit;
+    Bmp.SetSize(300, 120);
+    D.WidthMM := 30;
+    D.HeightMM := 10;
+    D.AddBarcode(2, 2, 26, 6);
+    S := LabelScale(203, 1, Point(10, 10));
+    LabelR := LabelRect(S, D);
+
+    // No item number.
+    DrawLabel(Bmp.Canvas, D, Values, S, []);
+    CheckInt(Count(clWhite, True), 0, 'no value: nothing printed');
+    DrawLabel(Bmp.Canvas, D, Values, S, [ldoHints]);
+    Check(Count(clWhite, True) > 0, 'no value: the designer shows "Item barcode"');
+    CheckInt(Count(clBlack, False), 0, 'no value: no bars');
+
+    // A value Code 128 can't hold.
+    Values.SetValue(LabelFieldItemNumber, 'Niño');
+    DrawLabel(Bmp.Canvas, D, Values, S, []);
+    CheckInt(Count(clWhite, True), 0, 'can''t be a barcode: nothing printed');
+    DrawLabel(Bmp.Canvas, D, Values, S, [ldoHints]);
+    Check(Count(clWhite, True) > 0, 'can''t be a barcode: the designer says so');
+    CheckInt(Count(clBlack, False), 0, 'can''t be a barcode: no bars');
+
+    // A box too narrow for even one dot per module.
+    Values.SetValue(LabelFieldItemNumber, '062086');
+    D.Elements[0].WidthMM := 10.9;
+    DrawLabel(Bmp.Canvas, D, Values, S, []);
+    CheckInt(Count(clWhite, True), 0, 'too narrow: nothing printed, not squeezed bars');
+    DrawLabel(Bmp.Canvas, D, Values, S, [ldoHints]);
+    Check(Count(clWhite, True) > 0, 'too narrow: the designer says so');
+    CheckInt(Count(clBlack, False), 0, 'too narrow: no bars');
+  finally
+    Values.Free;
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
+procedure BarcodeDesign;
+var
+  A, B: TLabelDesign;
+  E: TLabelElement;
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  Values: TLabelValues;
+  Json: string;
+begin
+  // Saved and read back.
+  A := TLabelDesign.Create;
+  B := TLabelDesign.Create;
+  try
+    A.AddBarcode(3, 4.5, 22.1, 5);
+    Json := A.ToJSON;
+    Check(Pos('"kind":"barcode"', Json) > 0, 'saved as a barcode');
+    B.LoadFromJSON(Json);
+    CheckInt(B.Elements.Count, 1, 'read back: one element');
+    Check(B.Elements[0].Kind = lekBarcode, 'read back: a barcode');
+    CheckNum(B.Elements[0].WidthMM, 22.1, 'read back: its width');
+    CheckText(B.ToJSON, Json, 'save, load, save: the same');
+
+    // What it shows and how the designer calls it.
+    Values := CreateSampleLabelValues;
+    try
+      Values.SetValue(LabelFieldItemNumber, '123456');
+      CheckText(ElementText(B.Elements[0], Values), '123456', 'shows the item number');
+      CheckText(ElementText(B.Elements[0], nil), '', 'no item: nothing');
+    finally
+      Values.Free;
+    end;
+    CheckText(ElementSampleText(B.Elements[0]), '062086', 'sample: the sample item number');
+    CheckText(ElementCaption(B.Elements[0]), 'Item barcode', 'called "Item barcode"');
+    B.AddText('Hi', 0, 0, 5, 3);
+    CheckText(ElementCaption(B.Elements[1]), 'Fixed text', 'fixed text''s name');
+    B.AddField(LabelFieldPrice, 0, 0, 5, 3);
+    CheckText(ElementCaption(B.Elements[2]), 'Price', 'a field''s caption');
+  finally
+    B.Free;
+    A.Free;
+  end;
+
+  // Added by the editor.
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Check(Ed.AddBarcode(10, 5, 20, 5) = nil, 'no design: no barcode added');
+    Ed.Open(TLabelDesign.Create, 1);               // 55.88 x 12.7
+    Counter.Count := 0;
+    E := Ed.AddBarcode(20, 6, BarcodeWidthMM(68, 2, 203), 5);
+    Check((E <> nil) and (E.Kind = lekBarcode), 'a barcode added');
+    CheckInt(Ed.SelectedIndex, 0, 'and selected');
+    CheckInt(Counter.Count, 1, 'one event');
+    Check(Ed.Modified, 'the design changed');
+    CheckNum(E.WidthMM, 22.1, 'width rounded up to a tenth');
+    CheckInt(BarcodeModuleDots(E.WidthMM, 203, 68), 2, 'so the bars asked for still fit');
+    CheckNum(E.HeightMM, 5, 'height');
+    CheckNum(E.LeftMM, 8.95, 'centred across');
+    CheckNum(E.TopMM, 3.5, 'centred up and down');
+
+    E := Ed.AddBarcode(20, 6, 80, 30);
+    CheckNum(E.WidthMM, 55.88, 'no wider than the label');
+    CheckNum(E.HeightMM, 12.7, 'no taller than the label');
+    CheckNum(E.LeftMM, 0, 'kept on the label');
+    CheckNum(E.TopMM, 0, 'kept on the label, up and down');
+
+    // A barcode has no text, font or alignment.
+    Counter.Count := 0;
+    Ed.SetSelectedFont('Tahoma', 12, True, 30, 6);
+    Ed.SetSelectedAlign(ltaRight);
+    Ed.FitSelectedToText(5, 3);
+    Ed.SetSelectedText('Hello', 10, 3);
+    CheckInt(Counter.Count, 0, 'font, align, fit and text: nothing happens to a barcode');
+    CheckText(E.FontName, DefaultLabelFontName, 'its font is untouched');
+    Check(E.Align = ltaLeft, 'its alignment is untouched');
+    CheckNum(E.WidthMM, 55.88, 'its box is untouched');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -1785,6 +2198,11 @@ begin
     FontNames;
     EditorText;
     EditorFont;
+    BarcodeEncoding;
+    BarcodeLayout;
+    BarcodeDrawing;
+    BarcodeHints;
+    BarcodeDesign;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do
