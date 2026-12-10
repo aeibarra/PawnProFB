@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) tested and committed 2026-12-10; 2h (undo) skipped for now. Step 3 split (the user, 2026-12-10): part 1, what needs no tag printer, tested and committed 2026-12-10; paper size and position wait for the borrowed tag printers; step 4 (label queue) next.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) tested and committed 2026-12-10; 2h (undo) skipped for now. Step 3 split (the user, 2026-12-10): part 1, what needs no tag printer, tested and committed 2026-12-10; paper size and position wait for the borrowed tag printers. Step 4 (label queue) designed with the user 2026-12-10, in two slices: 4a (the tag log, the print confirmation, the Items screen) tested by the user and committed 2026-12-10, with additions asked for while testing (the Pic and Tag columns, cameras on Search Customer, the sale strip border, the status colour bars) and the right-click Needs New Tag (built, not yet tested); 4b (Receive Stock) next.
 
 ## Goal
 
@@ -26,7 +26,7 @@ Today the stores design and print their tags in separate label software, either 
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
 | 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | Done: 2a to 2g and the early print test (2f zones and 2g on 2026-12-10); 2h skipped for now |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | Part 1 (no tag printer needed) done 2026-12-10; paper size and position wait for the printers |
-| 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
+| 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | 4a committed 2026-12-10; 4b next |
 
 The designer comes before printing on purpose. Screen and paper use the **same drawing code** (only the scale changes: about 96 dots per inch on screen, 203 or 300 on a label printer). That keeps what you see and what prints the same, so printing is a thin layer at the end, done when the borrowed printers are here.
 
@@ -37,7 +37,7 @@ The designer comes before printing on purpose. Screen and paper use the **same d
 1. **The design model knows nothing about the screen, the printer or the database.** It is plain data. That keeps it testable in a console test, like the pawn period tests.
 2. **One drawing routine** draws a design for one item onto any canvas at any resolution. The designer, the preview and the printer all call it. Nothing else draws a label.
 3. **Measurements are millimetres in the model.** Pixels and printer dots exist only inside the drawing code.
-4. **SQL lives in two units only:** design storage and item data. Forms never contain label SQL.
+4. **SQL lives in three units only:** design storage, item data and the tag queue (`uLabelQueue`, step 4). Forms never contain label SQL.
 5. **Forms stay thin.** The designer changes the model through small operations (move, resize, set font, ...). That keeps the form simple and makes undo possible later (command pattern).
 6. **Designs are saved as JSON with a format version**, so later versions of PawnPro still open older designs.
 7. **Repo conventions apply:** `uPawnDialogs` for messages, `uPrinting` (`GetPrintTarget(pdPriceTag)`) for the printer, `Step<N>_*` in `uDBMigrations` for every schema change, `DM.ConnFB` for the database, English data from the base lookup tables (not the `clnJ*` memtables; see "English is the language of record").
@@ -544,11 +544,125 @@ Split on 2026-12-10, at the user's choice: no store's tag printer is at hand yet
 - The printer comes from Printer Settings (per PC); the clerk never picks one. The design is the store's default, changeable at print time.
 - Decide then: what happens to log rows when an item is deleted (the delete log already keeps the item).
 
+### Step 4 design (agreed with the user 2026-12-10)
+
+The user's answers:
+
+- **At go-live, the items already For Sale count as tagged** at their current price, because they carry tags from the store's old label software. **There is also a way to mark an item as tagged by hand.**
+- **Items screen: two buttons.** "Print Tag" prints the highlighted item; "Print Tags" prints every For Sale item in the list. They are the two hidden print buttons the screen already has.
+- **Receive Stock: a Print Tags button** for the receipt's items still For Sale. Items are saved one at a time there, so there is no single Save moment to hang an offer on.
+
+The rest of the design:
+
+- **The tag log, `PRICE_TAG_LOG` (schema v20).** One row per tag, holding:
+  - the item;
+  - when;
+  - how: P = printed, M = marked as tagged by hand, S = already tagged when this began, U = needs a new tag (added later the same day: lost, damaged, or marked by mistake);
+  - the price on the tag;
+  - for P, the design's name;
+  - the PC (as the delete logs record it).
+
+  **No foreign key to the items, so a deleted item's rows stay.** Adding one at startup would need the items table free while other PCs may be connected (as for `SALE_LINES`). Rows left behind harm nothing: they only serve "needs a tag", which starts from the item, and the delete log keeps the item.
+- **Go-live seeding.** The migration writes an S row, at its current price, for every item For Sale when it runs, but only if the log is empty.
+- **An item needs a tag** when it is For Sale (`INV_ITEM_STATUS = 'S'`) and it has no tag row, or its latest row is a U, or its latest row's price is not its price now. This catches:
+  - defaulted pawns (they become new items);
+  - received stock;
+  - price changes, whichever screen made them.
+- **Items screen:**
+  - A **Needs tag** box in Item Status lists only the For Sale items that need a tag. While it is ticked, the other status boxes are off.
+  - **Print Tag** prints the highlighted item and **Print Tags** every For Sale item in the list. Items not For Sale are left out, and the count says so.
+  - **Mark as Tagged** marks the highlighted item tagged at its current price, after a confirmation.
+- **The print confirmation** is one dialog for every place that prints tags. It shows:
+  - how many tags;
+  - the design, the store's default picked first (or the first design when no default is set), which the clerk may change;
+  - the PC's item tag printer;
+  - the warnings: paper, out-of-reach parts, missing fonts, and items with no price.
+
+  **Print** prints them all in one job. Then it asks once: "Did the N tags print OK?" Yes writes a P row for each. No writes nothing, so the items still need tags.
+- **`PriceTagDesigned` becomes True**, so Printer Settings stops saying tag printing isn't built.
+
+Slices:
+
+- **4a**: the log (v20) and the queue unit (`uLabelQueue`), the print confirmation, and the Items screen (Needs tag, Print Tag, Print Tags, Mark as Tagged).
+- **4b**: Receive Stock's Print Tags.
+
+### 4a built (2026-12-10, tested by the user the same day)
+
+- **The tag log, schema v20.** `Step20_PriceTagLog` creates `PRICE_TAG_LOG` and its index (item, then tag number) when missing. If the log is empty, it then writes an S row, at its current price, for every For Sale item. Also in `Schema/Migrations/PawnPro_FB5_PriceTagLog.sql`, the schema file and the full deploy.
+- **`uLabelQueue`**, where the queue's SQL lives:
+  - `NeedsTagCondition(alias)`: the WHERE condition for "needs a tag". No price and a price of 0 count as the same.
+  - `LogPrintedTags`: P rows for one print, in one transaction, with the price each tag printed with.
+  - `MarkItemTagged`: an M row at the item's price in the database.
+  - The PC is recorded as the delete logs do: the client's host name, else its address, else the user.
+- **The print confirmation** (`LabelPrintTags`, `PrintPriceTags`), for every place that prints tags:
+  - First it checks this PC's item tag printer, as every print does, and that the store has a design.
+  - It loads the items fresh. One sold or deleted since the list was made is left out, and the count says so.
+  - It shows: "Print N price tags.", how many items are left out, the design (the default first, marked "(default)"), the printer, and under "Watch out" the paper, out-of-reach parts, missing fonts and items with no price ("Nothing." when all is well). Picking another design checks it again.
+  - **Print** prints them in one job, one label per page. Then: "Did the N price tags print OK?" Yes writes the P rows, with the design's name; No writes nothing. Cancelling Print to PDF's Save As asks nothing.
+- **Items screen:**
+  - **Needs tag** in Item Status. When ticked, Search lists the items that need a tag and the other status boxes are greyed out. The tick is remembered on this PC.
+  - **Print Tag** (the highlighted item) and **Print Tags** (every For Sale item in the list): the old hidden Print One Label / Print Labels buttons.
+  - **Mark as Tagged** (the highlighted item, after a confirmation with its barcode and price).
+  - After printing or marking, a Needs tag list searches again, so the tagged items leave it.
+  - Needs tag and Mark as Tagged show only when the store has a design. The print buttons also need this PC's item tag printer, set in Printer Settings.
+- **`PriceTagDesigned = True`**: Printer Settings no longer says tag printing isn't built.
+- **The Items list shows pictures and tags** (asked for by the user after testing 4a, 2026-12-10), in two narrow columns after Barcode:
+  - **Pic**: a camera when the item has pictures.
+  - **Tag**, for For Sale items: the tag icon when the latest tag shows the item's price now, a red tag icon when it shows an old price (the item is carrying a wrong price), nothing when it has no tag yet. Shown only when the store has a design.
+  - The list's hint for the highlighted row adds "2 pictures" and "Price tag: ...".
+  - The list refreshes, keeping the highlighted item, after printing or marking tags and after taking a picture.
+  - Code: `uLabelQueue.TagStateColumn` (the same latest-tag rule as `NeedsTagCondition`, sharing its SQL); the DFM holds a 0 in its place, replaced when the screen opens. Two icons were added at the end of `DM.svgMain`, in the tags' blue style: `TagOldPrice` (the tag icon in red) and `CameraColor` (the old camera was solid black). The two columns show no text, so the grid paints the cell, selection included, and only the icon is drawn on it: `uGridIcons` (`HideFieldDisplayText`, `DrawGridCellIcon`), also used by Search Customer's two Pics columns, which showed an "X".
+- **Needs New Tag, on a right-click menu on the Items list** (the user's choice, 2026-12-10): for a tag lost, damaged, or marked by mistake. It writes a U row (nothing is deleted, so the log keeps the story); the item then needs a tag until one is printed or it is marked again. The same menu has Print Tag and Mark as Tagged, each on only when it applies. Right-clicking moves the highlight to that row first. A menu, not a button: it is rare, and the bottom bar already has four buttons. No schema change: TAGGED_HOW has no constraint, and only the comments mention U.
+- `uLabelItemData.LoadLabelTagItems` loads many items in a few queries (500 per query), in the order given.
+- `uLabelPage.NoPriceWarnings`: the no-price sentence.
+- `RunLabelTests.ps1`: 1881 checks pass. The log, the Needs tag list and the screens need the database: tested by hand.
+
+### 4a tests
+
+On the Perez Cash test database (the `PAWNDATA` alias):
+
+1. **Start PawnPro.** It updates the database to version 20 on its own.
+   - In your database tool: `SELECT TAGGED_HOW, COUNT(*) FROM PRICE_TAG_LOG GROUP BY 1` gives one S row per For Sale item.
+   - `SELECT COUNT(*) FROM INVENTORY_ITEMS WHERE INV_ITEM_STATUS = 'S'` gives the same number.
+2. **Items screen.**
+   - Item Status has **Needs tag**. The bottom has **Print Tag**, **Print Tags** and **Mark as Tagged** (the print buttons only if this PC has an item tag printer in Printer Settings).
+   - Tick Needs tag: For Sale, Pawn, Layaway and Sold grey out. Search: the list is empty, since everything was tagged at go-live.
+3. **A price change puts an item in the queue.** Change the price of a For Sale item and save. Needs tag, Search: that item is listed.
+4. **Print Tag**, with that item highlighted.
+   - The confirmation says "Print 1 price tag.", the design (the default, marked "(default)"), the printer, and "Nothing." under Watch out.
+   - Pick another design in the list: Watch out is checked again for it.
+   - **Print**. When the tag is out: "Did the price tag print OK?" **No**: the item is still listed under Needs tag.
+   - Print again and answer **Yes**: the list searches again and the item is gone.
+   - `SELECT * FROM PRICE_TAG_LOG ORDER BY TAG_NO DESC` shows a P row with its price, the design's name and this PC.
+5. **Print Tags.**
+   - Untick Needs tag, tick For Sale and Pawn, Search.
+   - **Print Tags**: the confirmation counts the For Sale items and says how many items are left out.
+   - **Cancel** prints nothing and writes nothing.
+6. **No price.** Set an item's price to 0, then print its tag: Watch out says "1 item has no price: its tag will show none."
+7. **Mark as Tagged.**
+   - Change another item's price. Under Needs tag, highlight it and click **Mark as Tagged**: the confirmation shows its barcode and new price.
+   - **Yes**: it leaves the list. The log has an M row.
+8. **Not For Sale.** Highlight a pawned item and click Print Tag or Mark as Tagged: "Price tags are for For Sale items. Highlight one in the list."
+9. **A store without designs.** In the designer, delete every design (or use a database without any). Needs tag and the three buttons are gone from the Items screen.
+10. **A PC without a tag printer.** Clear the Item tag printer in Printer Settings: Print Tag and Print Tags are gone, while Needs tag and Mark as Tagged stay.
+11. **Pic and Tag columns.**
+    - Items with pictures show a camera under Pic. Take a picture of an item that has none (Item Pictures): when the window closes, the camera appears.
+    - For Sale items tagged at go-live show the tag icon under Tag. Pawned, layaway and sold items show nothing there.
+    - Change a For Sale item's price: its Tag turns into the red tag. Print its tag (or Mark as Tagged): back to the normal tag, and the item stays highlighted.
+    - Hover over the list: the hint ends with the pictures and "Price tag: ..." of the highlighted item.
+    - With no design in the store, the Tag column is gone.
+12. **Needs New Tag (right-click).**
+    - Right-click an item that isn't highlighted: the highlight moves to it, and the menu shows Print Tag, Mark as Tagged and Needs New Tag.
+    - On an item tagged at its price: Mark as Tagged is greyed out, Needs New Tag is on. Click it: the confirmation names the item. **Yes**: its Tag cell goes blank and, with Needs tag ticked, it is listed. The log has a U row with this PC.
+    - On that item now: Needs New Tag is greyed out, Mark as Tagged is on. Print its tag or mark it: the tag icon is back.
+    - On a red-tag item (old price), Needs New Tag is greyed out: it already needs one.
+    - On a pawned item, the three are greyed out. On a PC with no tag printer, Print Tag isn't in the menu. With no design in the store, right-click shows no menu.
+
 ## Already in place
 
-- `uPrinting`: `pdPriceTag`, the `TagPrinter` setting per PC, `PriceTagDesigned = False`.
+- `uPrinting`: `pdPriceTag`, the `TagPrinter` setting per PC, `PriceTagDesigned` (True since step 4a).
 - Printer Settings (`SetupBarcodePrinter`): the "Item tag" printer box.
-- Items screen (`Inventory.dfm`): `btnPrintLabel` / `btnPrintOneLabel`, hidden since the 3.37.7.1 review (item 15).
+- Items screen (`Inventory.dfm`): `btnPrintLabel` / `btnPrintOneLabel`, hidden since the 3.37.7.1 review (item 15); now Print Tags / Print Tag (step 4a).
 
 ## To collect from the stores
 

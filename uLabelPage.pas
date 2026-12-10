@@ -62,6 +62,10 @@ function LabelFitWarnings(ADesign: TLabelDesign; const APage: TLabelPage;
 function MissingFontWarnings(ADesign: TLabelDesign;
   const AFontInstalled: TFontInstalledFunc): TArray<string>;
 
+{ Tags about to print for items with no price, as one sentence: their tags
+  will show none. Empty when ACount is 0. }
+function NoPriceWarnings(ACount: Integer): TArray<string>;
+
 { "2.2 x 0.5 in" }
 function LabelSizeText(const AWidthMM, AHeightMM: Double; AUnit: TLabelUnit): string;
 
@@ -154,6 +158,16 @@ begin
   Result := [Format('This PC hasn''t got %s, so that text will print in another font, ' +
                     'which may not fit its box. Install the font on this PC, or pick ' +
                     'another one in the designer.', [Names])];
+end;
+
+function NoPriceWarnings(ACount: Integer): TArray<string>;
+begin
+  if ACount <= 0 then
+    Result := nil
+  else if ACount = 1 then
+    Result := ['1 item has no price: its tag will show none.']
+  else
+    Result := [Format('%d items have no price: their tags will show none.', [ACount])];
 end;
 
 function LabelFitWarnings(ADesign: TLabelDesign; const APage: TLabelPage;

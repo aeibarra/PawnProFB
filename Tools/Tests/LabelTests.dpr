@@ -8,8 +8,8 @@
   fixed text), text too long for its box, the printer's page and fit
   warnings (uLabelPage), barcodes (uLabelBarcode: Code 128, checked
   against reportlab's tables; bars in whole printer dots), turned
-  elements and no-print zones (2f), copy names (2g) and missing fonts
-  (step 3). Run after any change to the uLabel* units:
+  elements and no-print zones (2f), copy names (2g), missing fonts
+  (step 3) and the tag queue's words and condition (step 4). Run after any change to the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
 
@@ -27,7 +27,8 @@ uses
   uLabelRuler in '..\..\uLabelRuler.pas',
   uLabelEditor in '..\..\uLabelEditor.pas',
   uLabelPage in '..\..\uLabelPage.pas',
-  uLabelBarcode in '..\..\uLabelBarcode.pas';
+  uLabelBarcode in '..\..\uLabelBarcode.pas',
+  uLabelQueue in '..\..\uLabelQueue.pas';
 
 var
   Checks: Integer;
@@ -2817,6 +2818,47 @@ begin
   end;
 end;
 
+{ ---- step 4: the tag queue ---- }
+
+procedure TagQueue;
+var
+  Cond: string;
+  Warnings: TArray<string>;
+begin
+  CheckInt(Length(NoPriceWarnings(0)), 0, 'every item has a price: no warning');
+  Warnings := NoPriceWarnings(1);
+  CheckInt(Length(Warnings), 1, 'one item without a price: one warning');
+  CheckText(Warnings[0], '1 item has no price: its tag will show none.', 'one item: the words');
+  CheckText(NoPriceWarnings(3)[0], '3 items have no price: their tags will show none.', 'three: the words');
+
+  Cond := NeedsTagCondition('ii');
+  Check(Pos('ii.INV_ITEM_STATUS = ''S''', Cond) > 0, 'needs a tag: For Sale');
+  Check(Pos('tag_any.INV_ITEM_NO = ii.INV_ITEM_NO', Cond) > 0, 'needs a tag: its own latest tag');
+  Check(Pos('COALESCE(ii.UNIT_PRICE, 0)', Cond) > 0, 'needs a tag: against its price now');
+  Check((Pos('%', Cond) = 0) and (Cond[1] = '(') and (Cond[Length(Cond)] = ')'),
+        'needs a tag: one bracketed condition, nothing left to fill in');
+  Check(Pos('x.INV_ITEM_STATUS', NeedsTagCondition('x')) > 0, 'needs a tag: any alias');
+  Check(Pos('AND NOT tag_last.TAGGED_HOW = ''U'' AND', Cond) > 0,
+        'needs a tag: also when the last row says it needs a new one');
+
+  // The Items list's Tag column: the same latest tag and price rule.
+  Cond := TagStateColumn('ii');
+  Check(Pos('CAST(CASE WHEN ii.INV_ITEM_STATUS = ''S''', Cond) = 1, 'tag state: For Sale items only');
+  Check(Pos('tag_any.INV_ITEM_NO = ii.INV_ITEM_NO', Cond) > 0, 'tag state: its own latest tag');
+  Check(Pos('COALESCE(tag_last.TAG_PRICE, 0) = COALESCE(ii.UNIT_PRICE, 0) THEN 1 ELSE 2', Cond) > 0,
+        'tag state: 1 = its price now, 2 = an old price');
+  Check(Pos('0) ELSE 0 END AS INTEGER)', Cond) > 0, 'tag state: 0 = no tag, or not For Sale');
+  Check(Pos('CASE WHEN tag_last.TAGGED_HOW = ''U'' THEN 0 WHEN', Cond) > 0,
+        'tag state: 0 when the last row says it needs a new tag, before the price');
+  Check((TagHowPrinted <> TagHowMarked) and (TagHowNeedsNew <> TagHowAtStart) and
+        (TagHowNeedsNew <> TagHowPrinted) and (TagHowNeedsNew <> TagHowMarked),
+        'tag log: four different kinds of row');
+  Check(Pos('%', Cond) = 0, 'tag state: nothing left to fill in');
+  CheckInt(TagStateNone, 0, 'tag state: none is 0, as the DFM stands in');
+  Check((TagStateCurrent <> TagStateNone) and (TagStateOldPrice <> TagStateNone) and
+        (TagStateCurrent <> TagStateOldPrice), 'tag state: three different values');
+end;
+
 begin
   try
     FieldList;
@@ -2872,6 +2914,7 @@ begin
     ZoneDrawing;
     EditorZones;
     MissingFonts;
+    TagQueue;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do

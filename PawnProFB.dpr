@@ -132,7 +132,10 @@ uses
   uLabelPage in 'uLabelPage.pas',
   uLabelBarcode in 'uLabelBarcode.pas',
   uLabelPrint in 'uLabelPrint.pas',
-  LabelDesigner in 'LabelDesigner.pas' {frmLabelDesigner};
+  LabelDesigner in 'LabelDesigner.pas' {frmLabelDesigner},
+  uLabelQueue in 'uLabelQueue.pas',
+  uGridIcons in 'uGridIcons.pas',
+  LabelPrintTags in 'LabelPrintTags.pas' {frmPrintTags};
 
 {$R *.RES}
 

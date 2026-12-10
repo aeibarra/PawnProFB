@@ -928,6 +928,8 @@ type
     procedure btnPrintPayReceiptClick(Sender: TObject);
     procedure gridItemsDrawColumnCell(Sender: TObject; const Rect: TRect;
       DataCol: Integer; Column: TColumn; State: TGridDrawState);
+    procedure gridClientsDrawColumnCell(Sender: TObject; const Rect: TRect;
+      DataCol: Integer; Column: TColumn; State: TGridDrawState);
     procedure PopMnuPawnItemsPopup(Sender: TObject);
     procedure popItemSellClick(Sender: TObject);
     procedure popItemQuickSaleClick(Sender: TObject);
@@ -1029,7 +1031,7 @@ uses PawnMain, PawnDM, EnterClientInfo, EnterTransactions,
   EnterPurchase, PoliceAdj, IDNumCalc, ItemPictures,
   ReportsDM, uPrinting, EnterLayaway,
   PaymentLayaway, ConfirmCloseLayaway, GLbUtils, PawnChangeStatus, PurchaseChangeStatus, uPawnDialogs,
-  ItemHistory, Inventory, QuickSale, SellItems, SaleTickets;
+  ItemHistory, Inventory, QuickSale, SellItems, SaleTickets, uGridIcons;
 
 {$R *.DFM}
 
@@ -2238,7 +2240,17 @@ begin
 
       if DrawDefault then
         gridItems.DefaultDrawColumnCell(Rect, DataCol, Column, State);
+
+      if (Column.Field = qryInvItemscHasPics) and (qryInvItemscHasPics.AsString <> '') then
+        DrawGridCellIcon(Grid, Rect, GridIconPicture);
     end;
+end;
+
+procedure TfrmClients.gridClientsDrawColumnCell(Sender: TObject;
+  const Rect: TRect; DataCol: Integer; Column: TColumn; State: TGridDrawState);
+begin
+  if (Column.Field = DM.qryCustomerscHasPics) and (DM.qryCustomerscHasPics.AsString <> '') then
+    DrawGridCellIcon(gridClients, Rect, GridIconPicture);
 end;
 
 procedure TfrmClients.gridPaymentsDrawColumnCell(Sender: TObject;
@@ -3168,6 +3180,10 @@ procedure TfrmClients.FormCreate(Sender: TObject);
 begin
   ScanData := TScanDataList.Create;
   ScanData.Clear;
+
+  // The Pics columns show a camera (DrawColumnCell), not the fields' "X".
+  HideFieldDisplayText(DM.qryCustomerscHasPics);
+  HideFieldDisplayText(qryInvItemscHasPics);
 
   ScanningPDF417Barcode := false;
 

@@ -222,8 +222,6 @@ uses
   uLabelPrint, uLabelBarcode;
 
 const
-  IniSection = 'LabelDesigner';                 // per-user settings
-  IniKeyUnits = 'Units';
   DialogTitle = 'Label Designer';
   NewDesignBaseName = 'New label';
 
@@ -298,7 +296,8 @@ begin
   cbFont.Items.AddStrings(FFontNames);
   FBarDpi := TagPrinterDpi;
 
-  FUnit := LabelUnitFromText(DM.RegIniFile.ReadString(IniSection, IniKeyUnits, LabelUnitAbbr[luInch]));
+  FUnit := LabelUnitFromText(DM.RegIniFile.ReadString(LabelUnitsIniSection, LabelUnitsIniKey,
+                                                      LabelUnitAbbr[luInch]));
   cbUnits.ItemIndex := Ord(FUnit);
   cbZoom.ItemIndex := DefaultZoomIndex;
   FZoom := ZoomFactors[DefaultZoomIndex];
@@ -1010,7 +1009,7 @@ begin
   if cbUnits.ItemIndex < 0 then
     exit;
   FUnit := TLabelUnit(cbUnits.ItemIndex);
-  DM.RegIniFile.WriteString(IniSection, IniKeyUnits, LabelUnitAbbr[FUnit]);
+  DM.RegIniFile.WriteString(LabelUnitsIniSection, LabelUnitsIniKey, LabelUnitAbbr[FUnit]);
   ShowProperties;
   ShowSelection;
   UpdateCanvas;

@@ -4,7 +4,7 @@ object frmInventory: TfrmInventory
   BorderIcons = [biSystemMenu, biMaximize]
   Caption = 'Items'
   ClientHeight = 720
-  ClientWidth = 1791
+  ClientWidth = 1931
   Color = clBtnFace
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
@@ -20,15 +20,16 @@ object frmInventory: TfrmInventory
     AlignWithMargins = True
     Left = 3
     Top = 656
-    Width = 1785
+    Width = 1925
     Height = 61
     Align = alBottom
-    TabOrder = 0
+    TabOrder = 1
+    ExplicitWidth = 1785
     DesignSize = (
-      1785
+      1925
       61)
     object btnClose: TBitBtn
-      Left = 1669
+      Left = 1795
       Top = 11
       Width = 100
       Height = 41
@@ -41,31 +42,34 @@ object frmInventory: TfrmInventory
       ModalResult = 2
       TabOrder = 0
       OnClick = btnCloseClick
+      ExplicitLeft = 1655
     end
   end
   object Panel1: TPanel
     Left = 202
     Top = 0
-    Width = 936
+    Width = 1068
     Height = 653
     Align = alClient
     BevelOuter = bvNone
-    TabOrder = 1
+    TabOrder = 0
+    ExplicitWidth = 928
     object pnTop: TPanel
       AlignWithMargins = True
       Left = 3
       Top = 3
-      Width = 930
+      Width = 1062
       Height = 65
       Align = alTop
       BevelOuter = bvNone
       TabOrder = 0
+      ExplicitWidth = 922
       object gbItemStatus: TGroupBox
         AlignWithMargins = True
-        Left = 20
-        Top = 5
-        Width = 378
-        Height = 56
+        Left = 13
+        Top = 7
+        Width = 482
+        Height = 57
         Caption = 'Item Status'
         Font.Charset = ANSI_CHARSET
         Font.Color = clWindowText
@@ -74,15 +78,69 @@ object frmInventory: TfrmInventory
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 1
+        object shpForSaleColor: TShape
+          Left = 26
+          Top = 45
+          Width = 76
+          Height = 6
+          Hint = 'Color of For Sale items in the list'
+          Brush.Color = 15137279
+          ParentShowHint = False
+          Pen.Color = clSilver
+          ShowHint = True
+        end
+        object shpPawnedColor: TShape
+          Left = 113
+          Top = 45
+          Width = 37
+          Height = 6
+          Hint = 'Color of pawned items in the list'
+          ParentShowHint = False
+          Pen.Color = clSilver
+          ShowHint = True
+        end
+        object shpDefaultedColor: TShape
+          Left = 149
+          Top = 45
+          Width = 38
+          Height = 6
+          Hint = 'Color of defaulted pawn items in the list'
+          Brush.Color = 15527163
+          ParentShowHint = False
+          Pen.Color = clSilver
+          ShowHint = True
+        end
+        object shpLayawayColor: TShape
+          Left = 204
+          Top = 45
+          Width = 73
+          Height = 6
+          Hint = 'Color of layaway items in the list'
+          Brush.Color = 16772829
+          ParentShowHint = False
+          Pen.Color = clSilver
+          ShowHint = True
+        end
+        object shpSoldColor: TShape
+          Left = 296
+          Top = 45
+          Width = 51
+          Height = 6
+          Hint = 'Color of sold items in the list'
+          Brush.Color = 16771315
+          ParentShowHint = False
+          Pen.Color = clSilver
+          ShowHint = True
+        end
         object chkSale: TCheckBox
           Left = 26
           Top = 26
           Width = 81
           Height = 17
-          Caption = ' For Sale'
+          Caption = 'For Sale'
           Checked = True
           Font.Charset = ANSI_CHARSET
-          Font.Color = clWindowText
+          Font.Color = clBlack
           Font.Height = -13
           Font.Name = 'Segoe UI'
           Font.Style = []
@@ -95,7 +153,7 @@ object frmInventory: TfrmInventory
           Top = 26
           Width = 79
           Height = 17
-          Caption = ' Pawned'
+          Caption = 'Pawned'
           Checked = True
           Font.Charset = ANSI_CHARSET
           Font.Color = clWindowText
@@ -136,10 +194,31 @@ object frmInventory: TfrmInventory
           ParentFont = False
           TabOrder = 3
         end
+        object chkNeedsTag: TCheckBox
+          Left = 372
+          Top = 26
+          Width = 96
+          Height = 17
+          Hint = 
+            'Only the For Sale items with no price tag, or a tag with an old ' +
+            'price'
+          Caption = 'Needs tag'
+          Font.Charset = ANSI_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -13
+          Font.Name = 'Segoe UI'
+          Font.Style = []
+          ParentFont = False
+          ParentShowHint = False
+          ShowHint = True
+          TabOrder = 4
+          Visible = False
+          OnClick = chkNeedsTagClick
+        end
       end
       object gbBarcode: TGroupBox
         AlignWithMargins = True
-        Left = 406
+        Left = 506
         Top = 6
         Width = 165
         Height = 56
@@ -167,7 +246,7 @@ object frmInventory: TfrmInventory
         end
       end
       object btnSearch: TRzBitBtn
-        Left = 589
+        Left = 689
         Top = 14
         Width = 108
         Height = 44
@@ -190,17 +269,18 @@ object frmInventory: TfrmInventory
     object Panel5: TPanel
       Left = 0
       Top = 71
-      Width = 936
+      Width = 1068
       Height = 437
       Align = alClient
       BevelOuter = bvNone
       Caption = 'Panel5'
       TabOrder = 1
+      ExplicitWidth = 928
       object dbgItems: TDBGrid
         AlignWithMargins = True
         Left = 3
         Top = 3
-        Width = 930
+        Width = 1062
         Height = 385
         Align = alClient
         DataSource = dsInvItems
@@ -214,8 +294,10 @@ object frmInventory: TfrmInventory
         TitleFont.Height = -13
         TitleFont.Name = 'Segoe UI'
         TitleFont.Style = []
+        PopupMenu = pmItems
         OnDrawColumnCell = dbgItemsDrawColumnCell
         OnDblClick = dbgItemsDblClick
+        OnMouseDown = dbgItemsMouseDown
         Columns = <
           item
             Alignment = taCenter
@@ -224,6 +306,22 @@ object frmInventory: TfrmInventory
             Title.Alignment = taCenter
             Title.Caption = 'Barcode'
             Width = 72
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'PictureCount'
+            Title.Alignment = taCenter
+            Title.Caption = 'Pic'
+            Width = 32
+            Visible = True
+          end
+          item
+            Expanded = False
+            FieldName = 'TagState'
+            Title.Alignment = taCenter
+            Title.Caption = 'Tag'
+            Width = 32
             Visible = True
           end
           item
@@ -323,11 +421,12 @@ object frmInventory: TfrmInventory
       object Panel7: TPanel
         Left = 0
         Top = 391
-        Width = 936
+        Width = 1068
         Height = 46
         Align = alBottom
         BevelOuter = bvNone
         TabOrder = 1
+        ExplicitWidth = 928
         object lblTotals: TLabel
           Left = 23
           Top = 15
@@ -376,14 +475,18 @@ object frmInventory: TfrmInventory
           Spacing = 0
         end
         object btnPrintLabel: TRzBitBtn
-          Left = 579
+          Left = 581
           Top = 4
           Width = 145
           Height = 40
-          Caption = 'Print Labels'
+          Hint = 'Prints a price tag for every For Sale item in the list'
+          Caption = 'Print Tags'
+          ParentShowHint = False
+          ShowHint = True
           TabOrder = 2
           Visible = False
-          ImageIndex = 0
+          OnClick = btnPrintLabelClick
+          ImageIndex = 11
           Images = DM.vilMain24
           Margin = 10
           Spacing = 0
@@ -393,10 +496,14 @@ object frmInventory: TfrmInventory
           Top = 4
           Width = 145
           Height = 40
-          Caption = 'Print One Label'
+          Hint = 'Prints a price tag for the highlighted item'
+          Caption = 'Print Tag'
+          ParentShowHint = False
+          ShowHint = True
           TabOrder = 3
           Visible = False
-          ImageIndex = 0
+          OnClick = btnPrintOneLabelClick
+          ImageIndex = 11
           Images = DM.vilMain24
           Margin = 10
           Spacing = -2
@@ -413,21 +520,40 @@ object frmInventory: TfrmInventory
           Images = DM.vilMain24
           Margin = 10
         end
+        object btnMarkTagged: TRzBitBtn
+          Left = 400
+          Top = 4
+          Width = 160
+          Height = 40
+          Hint = 
+            'The highlighted item already has a good price tag: it no longer ' +
+            'needs one'
+          Caption = 'Mark as Tagged'
+          ParentShowHint = False
+          ShowHint = True
+          TabOrder = 5
+          Visible = False
+          OnClick = btnMarkTaggedClick
+          ImageIndex = 13
+          Images = DM.vilMain24
+          Margin = 10
+        end
       end
     end
     object GroupBox1: TGroupBox
       Left = 0
       Top = 508
-      Width = 936
+      Width = 1068
       Height = 145
       Align = alBottom
       Caption = 'Stones'
       TabOrder = 2
+      ExplicitWidth = 928
       object dbGridStones: TDBGrid
         AlignWithMargins = True
         Left = 5
         Top = 22
-        Width = 926
+        Width = 1058
         Height = 118
         Align = alClient
         DataSource = dsStones
@@ -513,32 +639,34 @@ object frmInventory: TfrmInventory
     end
   end
   object pnSales: TSplitView
-    Left = 1138
+    Left = 1270
     Top = 0
-    Width = 653
+    Width = 661
     Height = 653
     AnimationStep = 140
     BevelEdges = [beLeft]
     BevelKind = bkFlat
     CloseStyle = svcCompact
-    OpenedWidth = 653
+    CompactWidth = 64
+    OpenedWidth = 661
     Placement = svpRight
     TabOrder = 3
     OnClosing = pnSalesSliding
     OnOpened = pnSalesOpened
     OnOpening = pnSalesSliding
-    object pnSaleStrip: TPanel
+    ExplicitLeft = 1130
+    object pnSaleStrip: TRzPanel
       AlignWithMargins = True
       Left = 3
       Top = 3
-      Width = 48
+      Width = 56
       Height = 647
       Align = alLeft
-      BevelOuter = bvNone
-      ShowCaption = False
+      BorderOuter = fsNone
+      BorderWidth = 4
       TabOrder = 0
       object lblSaleCount: TLabel
-        Left = 0
+        Left = 4
         Top = 52
         Width = 48
         Height = 21
@@ -556,7 +684,7 @@ object frmInventory: TfrmInventory
         ShowHint = True
       end
       object btnToggleSale: TRzToolButton
-        Left = 2
+        Left = 4
         Top = 8
         Width = 48
         Height = 48
@@ -570,7 +698,7 @@ object frmInventory: TfrmInventory
         OnClick = btnToggleSaleClick
       end
       object btnSaleItem: TRzToolButton
-        Left = 5
+        Left = 8
         Top = 132
         Width = 40
         Height = 40
@@ -584,7 +712,7 @@ object frmInventory: TfrmInventory
         OnClick = btnSaleItemClick
       end
       object btnBackToStock: TRzToolButton
-        Left = 5
+        Left = 8
         Top = 210
         Width = 40
         Height = 40
@@ -600,7 +728,7 @@ object frmInventory: TfrmInventory
       end
     end
     object gbThisSale: TGroupBox
-      Left = 54
+      Left = 62
       Top = 0
       Width = 597
       Height = 653
@@ -960,6 +1088,23 @@ object frmInventory: TfrmInventory
     Left = 48
     Top = 152
   end
+  object pmItems: TPopupMenu
+    OnPopup = pmItemsPopup
+    Left = 344
+    Top = 152
+    object miPrintTag: TMenuItem
+      Caption = 'Print Tag'
+      OnClick = btnPrintOneLabelClick
+    end
+    object miMarkTagged: TMenuItem
+      Caption = 'Mark as Tagged'
+      OnClick = btnMarkTaggedClick
+    end
+    object miNeedsNewTag: TMenuItem
+      Caption = 'Needs New Tag'
+      OnClick = miNeedsNewTagClick
+    end
+  end
   object dsInvItems: TDataSource
     DataSet = qryInvItems
     OnDataChange = dsInvItemsDataChange
@@ -1080,7 +1225,15 @@ object frmInventory: TfrmInventory
       '    ii.REDEEMED_DATE AS "RedeemedDate",'
       '    ii.DEFAULTED_DATE AS "DefaultedDate",'
       '    ii.MELTED_DATE AS "MeltedDate",'
-      '    ii.SOLD_DATE AS "SoldDate"'
+      '    ii.SOLD_DATE AS "SoldDate",'
+      '    CAST((SELECT COUNT(*) FROM IMAGES_DATA im'
+      '          WHERE im.IMAGE_TYPE_NO = 2 /* item pictures */'
+      
+        '            AND im.IMAG_REF_TO_ROW_NO = ii.INV_ITEM_NO) AS INTEG' +
+        'ER) AS "PictureCount",'
+      
+        '    0 AS "TagState" /* set in FormCreate: uLabelQueue.TagStateCo' +
+        'lumn */'
       'FROM INVENTORY_ITEMS ii'
       'LEFT JOIN J_TYPES jt ON ii.J_TYPE = jt.J_TYPE'
       'LEFT JOIN J_STYLES js ON ii.J_STYLE = js.J_STYLE'
@@ -1283,6 +1436,16 @@ object frmInventory: TfrmInventory
     end
     object qryInvItemsSoldDate: TDateField
       FieldName = 'SoldDate'
+      ProviderFlags = []
+      ReadOnly = True
+    end
+    object qryInvItemsPictureCount: TIntegerField
+      FieldName = 'PictureCount'
+      ProviderFlags = []
+      ReadOnly = True
+    end
+    object qryInvItemsTagState: TIntegerField
+      FieldName = 'TagState'
       ProviderFlags = []
       ReadOnly = True
     end

@@ -453,6 +453,12 @@ $(PreBuildEvent)]]></PreBuildEvent>
             <Form>frmLabelDesigner</Form>
             <FormType>dfm</FormType>
         </DCCReference>
+        <DCCReference Include="uLabelQueue.pas"/>
+        <DCCReference Include="uGridIcons.pas"/>
+        <DCCReference Include="LabelPrintTags.pas">
+            <Form>frmPrintTags</Form>
+            <FormType>dfm</FormType>
+        </DCCReference>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

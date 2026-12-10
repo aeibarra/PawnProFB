@@ -21,6 +21,10 @@ type
 const
   MMPerInch = 25.4;
   LabelUnitAbbr: array[TLabelUnit] of string = ('in', 'mm');
+  // The per-user setting (the local PawnPro.ini): inches or millimetres, for
+  // the designer and for the warnings before printing tags.
+  LabelUnitsIniSection = 'LabelDesigner';
+  LabelUnitsIniKey = 'Units';
 
 function MMToUnit(const AMM: Double; AUnit: TLabelUnit): Double;
 function UnitToMM(const AValue: Double; AUnit: TLabelUnit): Double;

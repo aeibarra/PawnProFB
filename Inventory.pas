@@ -10,7 +10,7 @@ uses
   RzForms, RzButton, RzTreeVw, RzSplit, FireDAC.Stan.Intf, FireDAC.Stan.Option,
   FireDAC.Stan.Param, FireDAC.Stan.Error, FireDAC.DatS, FireDAC.Phys.Intf,
   FireDAC.DApt.Intf, FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet,
-  RzPanel, RzEdit, Vcl.WinXCtrls, uSaleTicket;
+  RzPanel, RzEdit, Vcl.WinXCtrls, Vcl.Menus, uSaleTicket;
 
 type
   TfrmInventory = class(TForm)
@@ -80,6 +80,8 @@ type
     qryInvItemsDefaultedDate: TDateField;
     qryInvItemsMeltedDate: TDateField;
     qryInvItemsSoldDate: TDateField;
+    qryInvItemsPictureCount: TIntegerField;
+    qryInvItemsTagState: TIntegerField;
     CheckBox1: TCheckBox;
     qryStones: TFDQuery;
     gbBarcode: TGroupBox;
@@ -87,7 +89,7 @@ type
     btnUndoSale: TRzBitBtn;
     btnSellItems: TRzBitBtn;
     pnSales: TSplitView;
-    pnSaleStrip: TPanel;
+    pnSaleStrip: TRzPanel;
     btnToggleSale: TRzToolButton;
     lblSaleCount: TLabel;
     gbThisSale: TGroupBox;
@@ -119,6 +121,17 @@ type
     btnNewSaleClearOldSale: TRzBitBtn;
     lblRcptNo: TLabel;
     btnItemPictures: TRzBitBtn;
+    chkNeedsTag: TCheckBox;
+    btnMarkTagged: TRzBitBtn;
+    shpForSaleColor: TShape;
+    shpPawnedColor: TShape;
+    shpDefaultedColor: TShape;
+    shpLayawayColor: TShape;
+    shpSoldColor: TShape;
+    pmItems: TPopupMenu;
+    miPrintTag: TMenuItem;
+    miMarkTagged: TMenuItem;
+    miNeedsNewTag: TMenuItem;
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
     procedure FormShow(Sender: TObject);
     procedure FormCreate(Sender: TObject);
@@ -139,6 +152,14 @@ type
       DataCol: Integer; Column: TColumn; State: TGridDrawState);
     procedure btnNewSaleClearOldSaleClick(Sender: TObject);
     procedure btnItemPicturesClick(Sender: TObject);
+    procedure chkNeedsTagClick(Sender: TObject);
+    procedure btnPrintOneLabelClick(Sender: TObject);
+    procedure btnPrintLabelClick(Sender: TObject);
+    procedure btnMarkTaggedClick(Sender: TObject);
+    procedure miNeedsNewTagClick(Sender: TObject);
+    procedure pmItemsPopup(Sender: TObject);
+    procedure dbgItemsMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer);
   private
     Param_LineNo_qryInvItems: integer;
     FSavedUncheckedCategories: string;   // read in FormCreate, applied after the tree loads
@@ -159,8 +180,19 @@ type
     function GetUncheckedTreeCategories: string;
     procedure ApplyUncheckedTreeCategories(const ACatNos: string);
     function BuildStatusTrailHint: string;
+    function PicturesAndTagHint: string;
+    procedure RefreshListKeepItem;
+    function TagColumn: TColumn;
     procedure UpdateSaleButtons;
     function CurrentItemIsForSale: boolean;
+    procedure ShowStatusColors;
+    procedure SetTagStateColumn;
+    // price tags
+    procedure UpdateTagControls;
+    procedure ApplyNeedsTagState;
+    function NeedsTagShown: boolean;
+    function ListedForSaleItems(out ALeftOut: integer): TArray<integer>;
+    procedure TagsChanged;
   public
     procedure LoadCategoryTree;
     procedure ShowItem(InvItemNo: integer; const Barcode: string);
@@ -172,7 +204,7 @@ var
 implementation
 
 uses PawnDM, EditInvItem, PawnGlobal, ItemHistory, SellItems, uPawnDialogs, SearchClient,
-  SaleTickets, ItemPictures;
+  SaleTickets, ItemPictures, uPrinting, uLabelDesignStore, uLabelQueue, LabelPrintTags, uGridIcons;
 
 {$R *.dfm}
 
@@ -335,6 +367,7 @@ begin
     DM.RegIniFile.WriteBool(InventoryIniSection, 'ShowPawned', chkPawn.Checked);
     DM.RegIniFile.WriteBool(InventoryIniSection, 'ShowLayaway', CheckBox1.Checked);
     DM.RegIniFile.WriteBool(InventoryIniSection, 'ShowSold', chkSold.Checked);
+    DM.RegIniFile.WriteBool(InventoryIniSection, 'ShowNeedsTag', chkNeedsTag.Checked);
 
     // Category panel: collapsed or not, and its open width (HotSpotPosition
     // holds the width it reopens to while collapsed).
@@ -364,6 +397,7 @@ begin
   // As on the client screen: in FILE mode with no image folder set there is
   // nowhere to keep pictures.
   btnItemPictures.Enabled := ItemPicturesAvailable;
+  UpdateTagControls;
   PositionPrintButtons(nil);
 
   pnTop.Focused;
@@ -374,6 +408,11 @@ var
   W: integer;
 begin
   Param_LineNo_qryInvItems := qryInvItems.SQL.IndexOf(' --<PARAMS>');
+  ShowStatusColors;
+  SetTagStateColumn;
+  // The grid draws icons in these two, not their numbers.
+  HideFieldDisplayText(qryInvItemsPictureCount);
+  HideFieldDisplayText(qryInvItemsTagState);
 
   // Last Item Status choice; first time = as the DFM has the checkboxes.
   try
@@ -381,6 +420,7 @@ begin
     chkPawn.Checked := DM.RegIniFile.ReadBool(InventoryIniSection, 'ShowPawned', True);
     CheckBox1.Checked := DM.RegIniFile.ReadBool(InventoryIniSection, 'ShowLayaway', True);
     chkSold.Checked := DM.RegIniFile.ReadBool(InventoryIniSection, 'ShowSold', chkSold.Checked);
+    chkNeedsTag.Checked := DM.RegIniFile.ReadBool(InventoryIniSection, 'ShowNeedsTag', False);
 
     W := DM.RegIniFile.ReadInteger(InventoryIniSection, 'CategoriesWidth', pnCategories.Width);
     if (W >= 100) and (W <= 600) then
@@ -650,6 +690,27 @@ begin
                          DateOf(qryInvItemsSoldDate)));
 end;
 
+// The hint's lines for the Pic and Tag columns, each starting a new line.
+function TfrmInventory.PicturesAndTagHint: string;
+begin
+  Result := '';
+  case qryInvItemsPictureCount.AsInteger of
+    0: ;
+    1: Result := sLineBreak + '1 picture';
+  else
+    Result := sLineBreak + Format('%d pictures', [qryInvItemsPictureCount.AsInteger]);
+  end;
+
+  if not (TagColumn.Visible and CurrentItemIsForSale) then
+    exit;
+  case qryInvItemsTagState.AsInteger of
+    TagStateCurrent:  Result := Result + sLineBreak + 'Price tag: shows its price now';
+    TagStateOldPrice: Result := Result + sLineBreak + 'Price tag: shows an OLD price. Print a new one.';
+  else
+    Result := Result + sLineBreak + 'Price tag: needs one';
+  end;
+end;
+
 procedure TfrmInventory.dsInvItemsDataChange(Sender: TObject; Field: TField);
 begin
   // Field <> nil means a single field changed, not a row move - trail is unchanged.
@@ -657,7 +718,7 @@ begin
     Exit;
 
   if qryInvItems.Active and not qryInvItems.IsEmpty then
-    dbgItems.Hint := BuildStatusTrailHint
+    dbgItems.Hint := BuildStatusTrailHint + PicturesAndTagHint
   else
     dbgItems.Hint := '';
 
@@ -702,14 +763,81 @@ procedure TfrmInventory.dbgItemsDrawColumnCell(Sender: TObject; const Rect: TRec
 var
   C: TPawnStatusColor;
 begin
-  if (Column.Field <> qryInvItemsInvItemBarcode) or qryInvItems.IsEmpty then
+  if qryInvItems.IsEmpty then
     exit;
 
-  C := GetPawnStatusColor(InvItemStatusLabel(qryInvItemsInvItemStatus.AsString,
-                                             not qryInvItemsDefaultedDate.IsNull));
-  dbgItems.Canvas.Brush.Color := C.BG;
-  dbgItems.Canvas.Font.Color := C.FG;
-  dbgItems.DefaultDrawColumnCell(Rect, DataCol, Column, State);
+  if Column.Field = qryInvItemsInvItemBarcode then
+    begin
+      C := GetPawnStatusColor(InvItemStatusLabel(qryInvItemsInvItemStatus.AsString,
+                                                 not qryInvItemsDefaultedDate.IsNull));
+      dbgItems.Canvas.Brush.Color := C.BG;
+      dbgItems.Canvas.Font.Color := C.FG;
+      dbgItems.DefaultDrawColumnCell(Rect, DataCol, Column, State);
+    end
+  else if (Column.Field = qryInvItemsPictureCount) and (qryInvItemsPictureCount.AsInteger > 0) then
+    DrawGridCellIcon(dbgItems, Rect, GridIconPicture)
+  else if Column.Field = qryInvItemsTagState then
+    case qryInvItemsTagState.AsInteger of
+      TagStateCurrent:  DrawGridCellIcon(dbgItems, Rect, GridIconTag);
+      TagStateOldPrice: DrawGridCellIcon(dbgItems, Rect, GridIconTagOldPrice);
+    end;
+end;
+
+{ The Tag column's SQL comes from the tag queue unit, the one place that
+  decides what "tagged" means (the DFM has a 0 standing in for it). }
+procedure TfrmInventory.SetTagStateColumn;
+var
+  I: integer;
+begin
+  for I := 0 to qryInvItems.SQL.Count - 1 do
+    if Pos('AS "TagState"', qryInvItems.SQL[I]) > 0 then
+      begin
+        qryInvItems.SQL[I] := '    ' + TagStateColumn('ii') + ' AS "TagState"';
+        exit;
+      end;
+  raise Exception.Create('Items list: the TagState column is missing from its SQL.');
+end;
+
+function TfrmInventory.TagColumn: TColumn;
+var
+  I: integer;
+begin
+  for I := 0 to dbgItems.Columns.Count - 1 do
+    if SameText(dbgItems.Columns[I].FieldName, 'TagState') then
+      exit(dbgItems.Columns[I]);
+  raise Exception.Create('Items list: the Tag column is missing.');
+end;
+
+{ Re-runs the list so the server-side columns (Total Weight, Pic, Tag) follow
+  a change, and goes back to the item that was highlighted, if still listed. }
+procedure TfrmInventory.RefreshListKeepItem;
+var
+  ItemNo: integer;
+begin
+  ItemNo := 0;
+  if qryInvItems.Active and not qryInvItems.IsEmpty then
+    ItemNo := qryInvItemsInvItemNo.AsInteger;
+  btnSearchClick(nil);
+  if ItemNo <> 0 then
+    qryInvItems.Locate('InvItemNo', ItemNo, []);
+end;
+
+{ The bar under each Item Status box is the color its items have in the list,
+  taken from the same place as above. Pawned has two halves: a defaulted pawn
+  item keeps status P and shows in light red. }
+procedure TfrmInventory.ShowStatusColors;
+
+  procedure Fill(AShape: TShape; const AStatus: string; AIsDefaulted: boolean);
+  begin
+    AShape.Brush.Color := GetPawnStatusColor(InvItemStatusLabel(AStatus, AIsDefaulted)).BG;
+  end;
+
+begin
+  Fill(shpForSaleColor, 'S', False);
+  Fill(shpPawnedColor, 'P', False);
+  Fill(shpDefaultedColor, 'P', True);
+  Fill(shpLayawayColor, 'L', False);
+  Fill(shpSoldColor, 'D', False);
 end;
 
 { Double-click edits the item: Description, Quantity, Unit Price and Note
@@ -744,9 +872,7 @@ begin
       clnSale.Post;
     end;
 
-  // Re-run the list so server-side columns (Total Weight) follow the edit.
-  btnSearchClick(nil);
-  qryInvItems.Locate('InvItemNo', ItemNo, []);
+  RefreshListKeepItem;
 end;
 
 procedure TfrmInventory.btnSellItemsClick(Sender: TObject);
@@ -904,6 +1030,7 @@ begin
   RightX := Panel7.ScreenToClient(ClientToScreen(Point(ClientWidth - pnSales.CompactWidth, 0))).X - Gap * 2;
   Place(btnPrintOneLabel);
   Place(btnPrintLabel);
+  Place(btnMarkTagged);
   Place(btnItemPictures);
 end;
 
@@ -911,7 +1038,8 @@ end;
 procedure TfrmInventory.btnItemPicturesClick(Sender: TObject);
 begin
   if qryInvItems.Active and not qryInvItems.IsEmpty then
-    ShowItemPicturesForItem(Self, qryInvItemsInvItemNo.AsInteger);
+    if ShowItemPicturesForItem(Self, qryInvItemsInvItemNo.AsInteger) then
+      RefreshListKeepItem;   // the Pic column
 end;
 
 { Locks the drawer on a saved ticket or opens it for a new sale, as
@@ -987,6 +1115,185 @@ begin
   UpdateSaleButtons;
 end;
 
+{ ---- price tags (Docs/PriceTags_Plan.md, step 4) ---- }
+
+{ The tag controls show when the store makes price tags (it has a design);
+  the print buttons also need this PC's item tag printer. }
+procedure TfrmInventory.UpdateTagControls;
+var
+  Store: TLabelDesignStore;
+  TagsInUse, Printable: boolean;
+begin
+  Store := TLabelDesignStore.Create(DM.ConnFB);
+  try
+    TagsInUse := Length(Store.List) > 0;
+  finally
+    Store.Free;
+  end;
+  Printable := TagsInUse and CanPrint(pdPriceTag);
+  chkNeedsTag.Visible := TagsInUse;
+  btnMarkTagged.Visible := TagsInUse;
+  TagColumn.Visible := TagsInUse;
+  if TagsInUse then
+    dbgItems.PopupMenu := pmItems   // its tag actions for the row right-clicked
+  else
+    dbgItems.PopupMenu := nil;
+  btnPrintOneLabel.Visible := Printable;
+  btnPrintLabel.Visible := Printable;
+  ApplyNeedsTagState;
+end;
+
+function TfrmInventory.NeedsTagShown: boolean;
+begin
+  Result := chkNeedsTag.Visible and chkNeedsTag.Checked;
+end;
+
+// Needs tag lists For Sale items only: the other boxes don't apply then.
+procedure TfrmInventory.ApplyNeedsTagState;
+var
+  Box: TCheckBox;
+begin
+  for Box in [chkSale, chkPawn, CheckBox1, chkSold] do
+    Box.Enabled := not NeedsTagShown;
+end;
+
+procedure TfrmInventory.chkNeedsTagClick(Sender: TObject);
+begin
+  ApplyNeedsTagState;
+end;
+
+// The For Sale items in the list, top to bottom; ALeftOut counts the rest.
+function TfrmInventory.ListedForSaleItems(out ALeftOut: integer): TArray<integer>;
+var
+  Mark: TBookmark;
+begin
+  Result := nil;
+  ALeftOut := 0;
+  if not qryInvItems.Active then
+    exit;
+  qryInvItems.DisableControls;
+  Mark := qryInvItems.GetBookmark;
+  try
+    qryInvItems.First;
+    while not qryInvItems.Eof do
+      begin
+        if (qryInvItemsInvItemStatus.AsString = 'S') and qryInvItemsSoldDate.IsNull then
+          Result := Result + [qryInvItemsInvItemNo.AsInteger]
+        else
+          Inc(ALeftOut);
+        qryInvItems.Next;
+      end;
+    if qryInvItems.BookmarkValid(Mark) then
+      qryInvItems.GotoBookmark(Mark);
+  finally
+    qryInvItems.FreeBookmark(Mark);
+    qryInvItems.EnableControls;
+  end;
+end;
+
+// The Tag column follows; items that got a tag leave the Needs tag list.
+procedure TfrmInventory.TagsChanged;
+begin
+  RefreshListKeepItem;
+end;
+
+procedure TfrmInventory.btnPrintOneLabelClick(Sender: TObject);
+begin
+  if not CurrentItemIsForSale then
+    begin
+      PawnInfo('Price tags are for For Sale items. Highlight one in the list.', 'Print Tag', Self);
+      exit;
+    end;
+  if PrintPriceTags(Self, [qryInvItemsInvItemNo.AsInteger], 0) then
+    TagsChanged;
+end;
+
+procedure TfrmInventory.btnPrintLabelClick(Sender: TObject);
+var
+  ItemNos: TArray<integer>;
+  LeftOut: integer;
+begin
+  ItemNos := ListedForSaleItems(LeftOut);
+  if ItemNos = nil then
+    begin
+      PawnInfo('There are no For Sale items in the list. Tick For Sale or Needs tag, then Search.',
+               'Print Tags', Self);
+      exit;
+    end;
+  if PrintPriceTags(Self, ItemNos, LeftOut) then
+    TagsChanged;
+end;
+
+{ For an item that already has a good tag (printed elsewhere, or a print the
+  clerk said failed but came out): it stops needing one until its price
+  changes. }
+procedure TfrmInventory.btnMarkTaggedClick(Sender: TObject);
+begin
+  if not CurrentItemIsForSale then
+    begin
+      PawnInfo('Price tags are for For Sale items. Highlight one in the list.', 'Mark as Tagged', Self);
+      exit;
+    end;
+  if not PawnConfirm(Format('Mark item %s as tagged, at %s?'#13#10#13#10 +
+                            'Do this when the item already has a good price tag. It won''t ' +
+                            'show under Needs tag again until its price changes.',
+                            [qryInvItemsInvItemBarcode.AsString,
+                             FormatCurr('$,0.00', qryInvItemsUnitPrice.AsCurrency)]),
+                     'Mark as Tagged', Self) then
+    exit;
+  MarkItemTagged(DM.ConnFB, qryInvItemsInvItemNo.AsInteger);
+  TagsChanged;
+end;
+
+{ The tag on the item is lost or damaged, or it was marked as tagged by
+  mistake: it shows under Needs tag again until a tag is printed or it is
+  marked. A row in the tag log, so the history stays. }
+procedure TfrmInventory.miNeedsNewTagClick(Sender: TObject);
+begin
+  if not CurrentItemIsForSale then
+    exit;
+  if not PawnConfirm(Format('Does item %s need a new price tag?'#13#10#13#10 +
+                            'Do this when its tag is lost or damaged, or it was marked as ' +
+                            'tagged by mistake. It shows under Needs tag until a new tag is ' +
+                            'printed or it is marked as tagged again.',
+                            [qryInvItemsInvItemBarcode.AsString]),
+                     'Needs New Tag', Self) then
+    exit;
+  MarkItemNeedsNewTag(DM.ConnFB, qryInvItemsInvItemNo.AsInteger);
+  TagsChanged;
+end;
+
+// What can be done to the right-clicked item's tag (see dbgItemsMouseDown).
+procedure TfrmInventory.pmItemsPopup(Sender: TObject);
+var
+  ForSale: boolean;
+  State: integer;
+begin
+  ForSale := CurrentItemIsForSale;
+  State := qryInvItemsTagState.AsInteger;
+  miPrintTag.Visible := btnPrintOneLabel.Visible;   // this PC has a tag printer
+  miPrintTag.Enabled := ForSale;
+  miMarkTagged.Enabled := ForSale and (State <> TagStateCurrent);
+  miNeedsNewTag.Enabled := ForSale and (State = TagStateCurrent);
+end;
+
+type
+  TGridAccess = class(TDBGrid);   // for Row, the highlighted row on screen
+
+{ A grid doesn't move to the row you right-click: move there first, so the
+  menu acts on that item and not the one highlighted before. }
+procedure TfrmInventory.dbgItemsMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+var
+  Cell: TGridCoord;
+begin
+  if (Button <> mbRight) or not qryInvItems.Active or qryInvItems.IsEmpty then
+    exit;
+  Cell := dbgItems.MouseCoord(X, Y);
+  if Cell.Y >= 1 then   // 0 is the titles; -1 below the last row
+    qryInvItems.MoveBy(Cell.Y - TGridAccess(dbgItems).Row);
+end;
+
 procedure TfrmInventory.btnSearchClick(Sender: TObject);
 var
   WhereStr: string;
@@ -1039,7 +1346,9 @@ begin
   if chkSold.Checked then
     AddStatus('D');
 
-  if StatusList = '' then
+  if NeedsTagShown then
+    WhereStr := NeedsTagCondition('ii')   // For Sale, no tag or one with an old price
+  else if StatusList = '' then
     WhereStr := '1 = 0'
   else
     WhereStr := 'ii.INV_ITEM_STATUS IN (' + StatusList + ')';

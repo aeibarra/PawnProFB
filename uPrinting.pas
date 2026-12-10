@@ -86,11 +86,10 @@ const
     (pdPoliceForm, pdPawnPaymentRcpt, pdLayawayRcpt, pdSaleRcpt,
      pdEndOfDay, pdEnvelopeLabel, pdPriceTag);
 
-  // The price tag printer can be set up already; printing the tags (the
-  // Items screen's Print Labels / Print One Label buttons, hidden in
-  // Inventory.dfm until then: set Visible back to True when built) is not
-  // built yet.
-  PriceTagDesigned = False;
+  // Price tags print (the Items screen's Print Tag / Print Tags, Receive
+  // Stock; LabelPrintTags.pas), so Printer Settings no longer says they
+  // aren't built.
+  PriceTagDesigned = True;
 
 var
   // Loaded at startup (TDM), when the Clients screen opens, and after

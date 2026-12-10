@@ -61,6 +61,7 @@ object frmClients: TfrmClients
         TitleFont.Height = -13
         TitleFont.Name = 'Segoe UI'
         TitleFont.Style = []
+        OnDrawColumnCell = gridClientsDrawColumnCell
         OnDblClick = btnClientEditClick
         Columns = <
           item
