@@ -2848,15 +2848,18 @@ begin
   Check(Pos('COALESCE(tag_last.TAG_PRICE, 0) = COALESCE(ii.UNIT_PRICE, 0) THEN 1 ELSE 2', Cond) > 0,
         'tag state: 1 = its price now, 2 = an old price');
   Check(Pos('0) ELSE 0 END AS INTEGER)', Cond) > 0, 'tag state: 0 = no tag, or not For Sale');
-  Check(Pos('CASE WHEN tag_last.TAGGED_HOW = ''U'' THEN 0 WHEN', Cond) > 0,
-        'tag state: 0 when the last row says it needs a new tag, before the price');
+  Check(Pos('CASE WHEN tag_last.TAGGED_HOW = ''U'' THEN 3 WHEN', Cond) > 0,
+        'tag state: 3 when the last row says it needs a new tag, before the price');
   Check((TagHowPrinted <> TagHowMarked) and (TagHowNeedsNew <> TagHowAtStart) and
         (TagHowNeedsNew <> TagHowPrinted) and (TagHowNeedsNew <> TagHowMarked),
         'tag log: four different kinds of row');
   Check(Pos('%', Cond) = 0, 'tag state: nothing left to fill in');
   CheckInt(TagStateNone, 0, 'tag state: none is 0, as the DFM stands in');
   Check((TagStateCurrent <> TagStateNone) and (TagStateOldPrice <> TagStateNone) and
-        (TagStateCurrent <> TagStateOldPrice), 'tag state: three different values');
+        (TagStateCurrent <> TagStateOldPrice) and (TagStateNeedsNew <> TagStateNone) and
+        (TagStateNeedsNew <> TagStateCurrent) and (TagStateNeedsNew <> TagStateOldPrice),
+        'tag state: four different values');
+  CheckInt(TagStateNeedsNew, 3, 'tag state: needs a new tag is 3');
 end;
 
 begin

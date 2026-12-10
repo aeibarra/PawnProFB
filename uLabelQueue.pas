@@ -26,9 +26,10 @@ const
   TagHowNeedsNew = 'U';
 
   // An item's tag, as TagStateColumn gives it.
-  TagStateNone     = 0;   // no tag (or it needs a new one), or not For Sale
+  TagStateNone     = 0;   // never tagged, or not For Sale
   TagStateCurrent  = 1;   // its latest tag shows its price now
   TagStateOldPrice = 2;   // it has a tag, but the price changed since: it needs a new one
+  TagStateNeedsNew = 3;   // its tag is lost or damaged, or was marked by mistake (a 'U' row)
 
 type
   TPrintedTag = record
@@ -103,7 +104,7 @@ function TagStateColumn(const AItemAlias: string): string;
 begin
   Result := Format('CAST(CASE WHEN %0:s.INV_ITEM_STATUS = ''S'' THEN COALESCE((', [AItemAlias]) +
               Format('SELECT CASE WHEN %s THEN %d WHEN %s THEN %d ELSE %d END ',
-                     [TagNeedsNew, TagStateNone, TagPriceIsCurrent(AItemAlias), TagStateCurrent,
+                     [TagNeedsNew, TagStateNeedsNew, TagPriceIsCurrent(AItemAlias), TagStateCurrent,
                       TagStateOldPrice]) +
               'FROM PRICE_TAG_LOG tag_last WHERE ' + LatestTagIs(AItemAlias) + '), ' +
               Format('%0:d) ELSE %0:d END AS INTEGER)', [TagStateNone]);

@@ -706,8 +706,9 @@ begin
   case qryInvItemsTagState.AsInteger of
     TagStateCurrent:  Result := Result + sLineBreak + 'Price tag: shows its price now';
     TagStateOldPrice: Result := Result + sLineBreak + 'Price tag: shows an OLD price. Print a new one.';
+    TagStateNeedsNew: Result := Result + sLineBreak + 'Price tag: needs a new one (lost, damaged or marked by mistake)';
   else
-    Result := Result + sLineBreak + 'Price tag: needs one';
+    Result := Result + sLineBreak + 'Price tag: none yet';
   end;
 end;
 
@@ -779,7 +780,8 @@ begin
   else if Column.Field = qryInvItemsTagState then
     case qryInvItemsTagState.AsInteger of
       TagStateCurrent:  DrawGridCellIcon(dbgItems, Rect, GridIconTag);
-      TagStateOldPrice: DrawGridCellIcon(dbgItems, Rect, GridIconTagOldPrice);
+      // Red: the tag on the item must be replaced, whatever the reason.
+      TagStateOldPrice, TagStateNeedsNew: DrawGridCellIcon(dbgItems, Rect, GridIconTagOldPrice);
     end;
 end;
 

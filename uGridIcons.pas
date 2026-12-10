@@ -18,7 +18,7 @@ uses
 const
   GridIconPicture     = 'CameraColor';   // the item or customer has pictures
   GridIconTag         = 'actlabels1';    // a price tag with the item's price now
-  GridIconTagOldPrice = 'TagOldPrice';   // a price tag with an old price
+  GridIconTagOldPrice = 'TagOldPrice';   // a price tag to replace: an old price, lost or damaged
 
 { AField shows no text where it is displayed; its value reads as before. }
 procedure HideFieldDisplayText(AField: TField);
