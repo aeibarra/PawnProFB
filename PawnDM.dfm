@@ -9591,4 +9591,19 @@ object DM: TDM
     Left = 180
     Top = 485
   end
+  object vilMain48: TSVGIconVirtualImageList
+    Tag = 1
+    Images = <
+      item
+        CollectionIndex = 74
+        CollectionName = 'LabelDesigner'
+        Name = 'LabelDesigner'
+      end>
+    ImageCollection = svgMain
+    Width = 48
+    Height = 48
+    Size = 48
+    Left = 180
+    Top = 545
+  end
 end

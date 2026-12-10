@@ -221,6 +221,9 @@ type
     qryCalcUnitCostFromWeight: TFDQuery;
     FDGUIxWaitCursor1: TFDGUIxWaitCursor;
     vilMain20: TSVGIconVirtualImageList;
+    // 48 px, for a menu button whose icon is drawn 20% larger than its
+    // neighbours' 40 px (Label Designer). Only the icons that need it.
+    vilMain48: TSVGIconVirtualImageList;
     procedure DataModuleCreate(Sender: TObject);
     procedure DataModuleDestroy(Sender: TObject);
     procedure qryStoreCalcFields(DataSet: TDataSet);
