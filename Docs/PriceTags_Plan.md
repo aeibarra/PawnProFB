@@ -668,6 +668,7 @@ On the Perez Cash test database (the `PAWNDATA` alias):
 - **`uLabelQueue.ItemsNeedingTags`**: of the items given, those that need a tag, by the same rule as the Items screen's Tag column (`TagStateColumn`), with the others counted (not For Sale, already tagged). Any screen holding item numbers can use it.
 - **`uLabelQueue.ItemNoLists`**: item numbers as `IN (...)` lists, each number once, 500 to a list. `LoadLabelTagItems` used to build its own; now both use this one.
 - **`LabelPrintTags.PriceTagsInUse`**: the store has a design. The Items screen and Receive Stock both ask it before showing tag controls.
+- **A Tag column on the receipt's items** (asked for by the user after testing 4b, 2026-12-10), after Barcode, the same as the Items screen's: the tag icon, the red tag, or nothing. Shown when the store has a design. It refreshes after Print Tags and after editing an item. Code shared with the Items screen in `uGridIcons`: `DrawTagStateIcon` (tag state to icon) and `GridColumnByField`.
 - `RunLabelTests.ps1`: 1894 checks pass (the IN lists are new). Print Tags itself needs the database: tested by hand.
 
 ### 4b tests
@@ -685,6 +686,7 @@ On the Perez Cash test database, with a design and the item tag printer set on t
 6. **Needs New Tag.** On the Items screen, right-click another item of the receipt, Needs New Tag. Back in Receive Stock, Print Tags includes it.
 7. **No answer Yes.** Print, then answer **No**: Print Tags still offers the same items.
 8. **Without tags.** On a PC with no item tag printer (Printer Settings), or with no design in the store, Receive Stock shows no Print Tags; reopen the screen after the change.
+9. **The Tag column.** Receipt 5's three items show the tag icon. Change an item's price: its tag turns red. Print Tags, Yes: back to the tag icon, and the highlighted item stays highlighted. With no design in the store, the column is gone.
 
 ## Already in place
 

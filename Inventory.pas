@@ -778,11 +778,7 @@ begin
   else if (Column.Field = qryInvItemsPictureCount) and (qryInvItemsPictureCount.AsInteger > 0) then
     DrawGridCellIcon(dbgItems, Rect, GridIconPicture)
   else if Column.Field = qryInvItemsTagState then
-    case qryInvItemsTagState.AsInteger of
-      TagStateCurrent:  DrawGridCellIcon(dbgItems, Rect, GridIconTag);
-      // Red: the tag on the item must be replaced, whatever the reason.
-      TagStateOldPrice, TagStateNeedsNew: DrawGridCellIcon(dbgItems, Rect, GridIconTagOldPrice);
-    end;
+    DrawTagStateIcon(dbgItems, Rect, qryInvItemsTagState.AsInteger);
 end;
 
 { The Tag column's SQL comes from the tag queue unit, the one place that
@@ -801,13 +797,8 @@ begin
 end;
 
 function TfrmInventory.TagColumn: TColumn;
-var
-  I: integer;
 begin
-  for I := 0 to dbgItems.Columns.Count - 1 do
-    if SameText(dbgItems.Columns[I].FieldName, 'TagState') then
-      exit(dbgItems.Columns[I]);
-  raise Exception.Create('Items list: the Tag column is missing.');
+  Result := GridColumnByField(dbgItems, 'TagState');
 end;
 
 { Re-runs the list so the server-side columns (Total Weight, Pic, Tag) follow

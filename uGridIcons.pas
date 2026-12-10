@@ -1,7 +1,8 @@
 ﻿unit uGridIcons;
 
 { Icons in DB grid cells, shown in place of a field's text: the Pics columns
-  on the Items and Search Customer screens, and the Items screen's Tag column.
+  on the Items and Search Customer screens, and the Tag columns on the Items
+  and Receive Stock screens.
 
   The field shows no text (HideFieldDisplayText), so the grid paints the cell
   itself, the themed selection included, and DrawGridCellIcon puts the icon
@@ -27,10 +28,18 @@ procedure HideFieldDisplayText(AField: TField);
   20 pixels at 100% scaling. Nothing when the collection hasn't got it. }
 procedure DrawGridCellIcon(AGrid: TDBGrid; const ARect: TRect; const AIconName: string);
 
+{ Draws an item's tag, a uLabelQueue.TagState* value: the tag icon when it
+  shows the item's price now, the red one when it must be replaced (an old
+  price, lost or damaged), nothing when there is none. }
+procedure DrawTagStateIcon(AGrid: TDBGrid; const ARect: TRect; ATagState: Integer);
+
+{ The grid's column showing AFieldName; an exception when it has none. }
+function GridColumnByField(AGrid: TDBGrid; const AFieldName: string): TColumn;
+
 implementation
 
 uses
-  System.Math, PawnDM;
+  System.SysUtils, System.Classes, System.Math, PawnDM, uLabelQueue;
 
 type
   // A class method, so the handler belongs to no form or data module that
@@ -66,6 +75,24 @@ begin
   R := Bounds(ARect.Left + (ARect.Width - Size) div 2, ARect.Top + (ARect.Height - Size) div 2,
               Size, Size);
   DM.svgMain.Draw(AGrid.Canvas, R, Icon, True);
+end;
+
+procedure DrawTagStateIcon(AGrid: TDBGrid; const ARect: TRect; ATagState: Integer);
+begin
+  case ATagState of
+    TagStateCurrent:                    DrawGridCellIcon(AGrid, ARect, GridIconTag);
+    TagStateOldPrice, TagStateNeedsNew: DrawGridCellIcon(AGrid, ARect, GridIconTagOldPrice);
+  end;
+end;
+
+function GridColumnByField(AGrid: TDBGrid; const AFieldName: string): TColumn;
+var
+  I: Integer;
+begin
+  for I := 0 to AGrid.Columns.Count - 1 do
+    if SameText(AGrid.Columns[I].FieldName, AFieldName) then
+      exit(AGrid.Columns[I]);
+  raise Exception.CreateFmt('%s: no column shows %s.', [AGrid.Name, AFieldName]);
 end;
 
 end.

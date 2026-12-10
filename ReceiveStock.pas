@@ -18,7 +18,8 @@
               the police. One row per piece: "Copies" makes that many more
               identical items, each with its own barcode.
   Print Tags prints the price tags of the receipt's items that need one, as
-  the Items screen's Print Tags does (LabelPrintTags). }
+  the Items screen's Print Tags does (LabelPrintTags), and the Tag column
+  shows them as the Items screen's does. }
 
 interface
 
@@ -97,7 +98,7 @@ implementation
 {$R *.dfm}
 
 uses System.DateUtils, System.StrUtils, PawnDM, PawnGlobal, EnterRcvItem, EditStockReceipt, uPawnDialogs,
-  Inventory, ItemPictures, uPrinting, uLabelQueue, LabelPrintTags;
+  Inventory, ItemPictures, uPrinting, uLabelQueue, LabelPrintTags, uGridIcons;
 
 const
   // Items and their cost count only the items still there: a deleted item keeps
@@ -135,7 +136,9 @@ const
     '            WHEN i.INV_ITEM_STATUS = ''R'' THEN ''' + PawnItemStatus_Redeemed + ''' ' +
     '            WHEN i.INV_ITEM_STATUS = ''C'' THEN ''' + PawnItemStatus_Melted + ''' ' +
     '            ELSE i.INV_ITEM_STATUS END AS STATUS, ' +
-    '       IIF(i.INV_ITEM_NO IS NULL, 0, 1) AS ITEM_EXISTS ' +
+    '       IIF(i.INV_ITEM_NO IS NULL, 0, 1) AS ITEM_EXISTS, ' +
+    // The Tag column: filled in from uLabelQueue.TagStateColumn (FormCreate).
+    '       %s AS TAG_STATE ' +
     'FROM STOCK_RECEIPT_LINES l ' +
     'LEFT JOIN INVENTORY_ITEMS i ON i.INV_ITEM_NO = l.INV_ITEM_NO ' +
     'LEFT JOIN INV_CATEGORIES c ON c.INV_CAT_NO = i.INV_CAT_NO ' +
@@ -150,11 +153,15 @@ const
     ($00D8F0FF, $00D8FFD8, $00FFE8D0, $00F0D8FF, $00D0F8F8, $00E0E0FF);
 
 procedure TfrmReceiveStock.FormCreate(Sender: TObject);
+var
+  TagsInUse: boolean;
 begin
   qryReceipts.SQL.Text := ReceiptsSQL;
-  qryLines.SQL.Text := LinesSQL;
+  qryLines.SQL.Text := Format(LinesSQL, [TagStateColumn('i')]);
   qryItem.SQL.Text := 'SELECT * FROM INVENTORY_ITEMS WHERE INV_ITEM_NO = :N';
-  btnPrintTags.Visible := PriceTagsInUse and CanPrint(pdPriceTag);
+  TagsInUse := PriceTagsInUse;
+  GridColumnByField(dbgItems, 'TAG_STATE').Visible := TagsInUse;
+  btnPrintTags.Visible := TagsInUse and CanPrint(pdPriceTag);
   RefreshReceipts;
 end;
 
@@ -316,6 +323,7 @@ begin
     qryLines.Open;
     TNumericField(qryLines.FieldByName('UNIT_COST')).DisplayFormat := '$,0.00';
     TNumericField(qryLines.FieldByName('UNIT_PRICE')).DisplayFormat := '$,0.00';
+    HideFieldDisplayText(qryLines.FieldByName('TAG_STATE'));   // drawn as an icon
     if LocateItemNo > 0 then
       qryLines.Locate('INV_ITEM_NO', LocateItemNo, []);
   finally
@@ -574,7 +582,10 @@ begin
     end;
 
   if PrintPriceTags(Self, Needing, NotForSale, AlreadyTagged) then
-    RefreshItemsScreen;   // its Tag column
+    begin
+      RefreshLines(SelectedItemNo);   // the Tag column
+      RefreshItemsScreen;             // and the Items screen's
+    end;
 end;
 
 { Deleted items keep their line, greyed: the receipt shows what came in. The
@@ -598,6 +609,8 @@ begin
         dbgItems.Canvas.Font.Color := clGrayText;
     end;
   dbgItems.DefaultDrawColumnCell(Rect, DataCol, Column, State);
+  if (Column.FieldName = 'TAG_STATE') and (Column.Field <> nil) then
+    DrawTagStateIcon(dbgItems, Rect, Column.Field.AsInteger);
 end;
 
 end.

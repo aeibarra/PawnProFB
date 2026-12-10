@@ -332,6 +332,14 @@ object frmReceiveStock: TfrmReceiveStock
         end
         item
           Expanded = False
+          FieldName = 'TAG_STATE'
+          Title.Alignment = taCenter
+          Title.Caption = 'Tag'
+          Width = 32
+          Visible = True
+        end
+        item
+          Expanded = False
           FieldName = 'DESCRIPTION'
           Title.Caption = 'Description'
           Width = 380
