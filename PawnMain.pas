@@ -727,8 +727,7 @@ begin
   //
   // The SETTINGS button deliberately stays visible: it is the only way to turn
   // LeadsOnline on, so hiding it would make the feature unreachable forever.
-  actLeadsOnlineExport.Visible :=
-    UsesLeadsOnline(DM.qryStoreLEADS_ONLINE_EXPORT_METHOD.AsString);
+  actLeadsOnlineExport.Visible := UsesLeadsOnline(DM.qryStoreLEADS_ONLINE_EXPORT_METHOD.AsString);
 end;
 
 procedure TfrmPawnMain.actLeadsOnlineExportExecute(Sender: TObject);

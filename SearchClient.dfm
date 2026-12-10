@@ -201,56 +201,48 @@ object frmClients: TfrmClients
             Expanded = False
             FieldName = 'CUST_ID_AGENCY_STATE'
             Title.Caption = 'ID Agency or State'
-            Width = 64
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'CUST_GENDER'
             Title.Caption = 'Gender'
-            Width = 64
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'CUST_RACE'
             Title.Caption = 'Race'
-            Width = 64
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'CUST_HAIR'
             Title.Caption = 'Hair'
-            Width = 64
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'CUST_EYES'
             Title.Caption = 'Eyes'
-            Width = 64
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'CUST_MARK'
             Title.Caption = 'Mark'
-            Width = 64
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'CUST_WEIGHT'
             Title.Caption = 'Weight'
-            Width = 64
             Visible = True
           end
           item
             Expanded = False
             FieldName = 'CUST_HEIGHT'
             Title.Caption = 'Height'
-            Width = 64
             Visible = True
           end
           item
@@ -734,16 +726,6 @@ object frmClients: TfrmClients
               Title.Font.Style = []
               Width = 139
               Visible = True
-            end
-            item
-              Expanded = False
-              FieldName = 'TRANSACTION_NO'
-              Title.Font.Charset = ANSI_CHARSET
-              Title.Font.Color = clWindowText
-              Title.Font.Height = -13
-              Title.Font.Name = 'Segoe UI'
-              Title.Font.Style = []
-              Visible = True
             end>
         end
         object Panel4: TPanel
@@ -1186,13 +1168,13 @@ object frmClients: TfrmClients
       Width = 913
       Height = 358
       Hint = ''
-      ActivePage = TabItems
+      ActivePage = TabPayment
       Align = alClient
       BoldCurrentTab = True
       HotTrackStyle = htsTabBar
       Images = DM.ImageListBtn
       TabHeight = 35
-      TabIndex = 1
+      TabIndex = 0
       TabOrder = 1
       OnChange = pgTransDetailChange
       FixedDimension = 35
@@ -1285,7 +1267,6 @@ object frmClients: TfrmClients
               Title.Font.Height = -13
               Title.Font.Name = 'Segoe UI'
               Title.Font.Style = []
-              Width = 64
               Visible = True
             end
             item
@@ -1333,7 +1314,6 @@ object frmClients: TfrmClients
               Title.Font.Height = -13
               Title.Font.Name = 'Segoe UI'
               Title.Font.Style = []
-              Width = 64
               Visible = True
             end>
         end
@@ -3534,7 +3514,7 @@ object frmClients: TfrmClients
     PrinterSetup.mmMarginTop = 6350
     PrinterSetup.mmPaperHeight = 279401
     PrinterSetup.mmPaperWidth = 215900
-    PrinterSetup.PaperSize = 1
+    PrinterSetup.PaperSize = 187
     AllowPrintToFile = True
     ArchiveFileName = '($MyDocuments)\ReportArchive.raf'
     DeviceType = 'Printer'
@@ -10259,7 +10239,7 @@ object frmClients: TfrmClients
     PrinterSetup.mmMarginTop = 0
     PrinterSetup.mmPaperHeight = 279401
     PrinterSetup.mmPaperWidth = 215900
-    PrinterSetup.PaperSize = 1
+    PrinterSetup.PaperSize = 187
     ArchiveFileName = '($MyDocuments)\ReportArchive.raf'
     DeviceType = 'Printer'
     DefaultFileDeviceType = 'PDF'
@@ -11844,7 +11824,7 @@ object frmClients: TfrmClients
     PrinterSetup.mmMarginTop = 0
     PrinterSetup.mmPaperHeight = 279401
     PrinterSetup.mmPaperWidth = 215900
-    PrinterSetup.PaperSize = 1
+    PrinterSetup.PaperSize = 187
     ArchiveFileName = '($MyDocuments)\ReportArchive.raf'
     DeviceType = 'Printer'
     DefaultFileDeviceType = 'PDF'
@@ -13313,7 +13293,7 @@ object frmClients: TfrmClients
     PrinterSetup.mmMarginTop = 0
     PrinterSetup.mmPaperHeight = 279401
     PrinterSetup.mmPaperWidth = 215900
-    PrinterSetup.PaperSize = 1
+    PrinterSetup.PaperSize = 187
     ArchiveFileName = '($MyDocuments)\ReportArchive.raf'
     DeviceType = 'Printer'
     DefaultFileDeviceType = 'PDF'
