@@ -2823,7 +2823,9 @@ end;
 procedure TagQueue;
 var
   Cond: string;
-  Warnings: TArray<string>;
+  Warnings, Lists: TArray<string>;
+  Many: TArray<Integer>;
+  i: Integer;
 begin
   CheckInt(Length(NoPriceWarnings(0)), 0, 'every item has a price: no warning');
   Warnings := NoPriceWarnings(1);
@@ -2860,6 +2862,27 @@ begin
         (TagStateNeedsNew <> TagStateCurrent) and (TagStateNeedsNew <> TagStateOldPrice),
         'tag state: four different values');
   CheckInt(TagStateNeedsNew, 3, 'tag state: needs a new tag is 3');
+
+  // Item numbers for IN (...), shared by the tag loader and ItemsNeedingTags.
+  CheckInt(Length(ItemNoLists(nil)), 0, 'IN lists: none for no items');
+  Lists := ItemNoLists([7]);
+  CheckInt(Length(Lists), 1, 'IN lists: one item, one list');
+  CheckText(Lists[0], '7', 'IN lists: one item, the number');
+  Lists := ItemNoLists([1, 2, 3, 4, 5], 2);
+  CheckInt(Length(Lists), 3, 'IN lists: five items, two a list: three lists');
+  CheckText(Lists[0], '1,2', 'IN lists: the first, in order');
+  CheckText(Lists[2], '5', 'IN lists: the last one, alone');
+  Lists := ItemNoLists([5, 3, 5, 3, 9], 2);
+  CheckInt(Length(Lists), 2, 'IN lists: each number once');
+  CheckText(Lists[0] + ';' + Lists[1], '5,3;9', 'IN lists: each once, where it first came');
+  CheckText(ItemNoLists([4, 8], 0)[0], '4', 'IN lists: at least one a list');
+  SetLength(Many, 1001);
+  for i := 0 to High(Many) do
+    Many[i] := i + 1;
+  Lists := ItemNoLists(Many);
+  CheckInt(Length(Lists), 3, 'IN lists: 1001 items, ItemNosPerList a list: three lists');
+  CheckInt(Length(Lists[0].Split([','])), ItemNosPerList, 'IN lists: a full list');
+  CheckText(Lists[2], '1001', 'IN lists: the one left over');
 end;
 
 begin

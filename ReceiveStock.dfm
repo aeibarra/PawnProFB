@@ -277,6 +277,23 @@ object frmReceiveStock: TfrmReceiveStock
         TabOrder = 3
         OnClick = btnItemPicturesClick
       end
+      object btnPrintTags: TBitBtn
+        Left = 649
+        Top = 6
+        Width = 140
+        Height = 43
+        Hint = 
+          'Prints a price tag for each item of this receipt that needs one' +
+          ': no tag yet, or a red tag'
+        Caption = 'Print Tags'
+        ImageIndex = 11
+        Images = DM.vilMain24
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 4
+        Visible = False
+        OnClick = btnPrintTagsClick
+      end
     end
     object dbgItems: TDBGrid
       AlignWithMargins = True

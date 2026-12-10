@@ -50,6 +50,10 @@ type
 function PrintPriceTags(AOwner: TComponent; const AItemNos: TArray<Integer>;
   ANotForSale: Integer; AAlreadyTagged: Integer = 0): Boolean;
 
+{ The store uses price tags: it has a tag design. Until then the screens
+  show none of the tag controls. }
+function PriceTagsInUse: Boolean;
+
 implementation
 
 {$R *.dfm}
@@ -67,6 +71,18 @@ begin
     Result := AOne
   else
     Result := Format(AMany, [ACount]);
+end;
+
+function PriceTagsInUse: Boolean;
+var
+  Store: TLabelDesignStore;
+begin
+  Store := TLabelDesignStore.Create(DM.ConnFB);
+  try
+    Result := Length(Store.List) > 0;
+  finally
+    Store.Free;
+  end;
 end;
 
 function PrintPriceTags(AOwner: TComponent; const AItemNos: TArray<Integer>;

@@ -204,7 +204,7 @@ var
 implementation
 
 uses PawnDM, EditInvItem, PawnGlobal, ItemHistory, SellItems, uPawnDialogs, SearchClient,
-  SaleTickets, ItemPictures, uPrinting, uLabelDesignStore, uLabelQueue, LabelPrintTags, uGridIcons;
+  SaleTickets, ItemPictures, uPrinting, uLabelQueue, LabelPrintTags, uGridIcons;
 
 {$R *.dfm}
 
@@ -1123,15 +1123,9 @@ end;
   the print buttons also need this PC's item tag printer. }
 procedure TfrmInventory.UpdateTagControls;
 var
-  Store: TLabelDesignStore;
   TagsInUse, Printable: boolean;
 begin
-  Store := TLabelDesignStore.Create(DM.ConnFB);
-  try
-    TagsInUse := Length(Store.List) > 0;
-  finally
-    Store.Free;
-  end;
+  TagsInUse := PriceTagsInUse;
   Printable := TagsInUse and CanPrint(pdPriceTag);
   chkNeedsTag.Visible := TagsInUse;
   btnMarkTagged.Visible := TagsInUse;

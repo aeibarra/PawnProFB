@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) tested and committed 2026-12-10; 2h (undo) skipped for now. Step 3 split (the user, 2026-12-10): part 1, what needs no tag printer, tested and committed 2026-12-10; paper size and position wait for the borrowed tag printers. Step 4 (label queue) designed with the user 2026-12-10, in two slices: 4a (the tag log, the print confirmation, the Items screen) tested by the user and committed 2026-12-10, with additions asked for while testing (the Pic and Tag columns, cameras on Search Customer, the sale strip border, the status colour bars) and the right-click Needs New Tag (built, not yet tested); 4b (Receive Stock) next.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) tested and committed 2026-12-10; 2h (undo) skipped for now. Step 3 split (the user, 2026-12-10): part 1, what needs no tag printer, tested and committed 2026-12-10; paper size and position wait for the borrowed tag printers. Step 4 (label queue) designed with the user 2026-12-10, in two slices: 4a (the tag log, the print confirmation, the Items screen) tested by the user and committed 2026-12-10, with additions asked for while testing (the Pic and Tag columns, cameras on Search Customer, the sale strip border, the status colour bars) and the right-click Needs New Tag, also tested and committed; 4b (Receive Stock's Print Tags) tested by the user and committed 2026-12-10. Next: step 3 part 2 (paper size, position) when the borrowed tag printers arrive.
 
 ## Goal
 
@@ -26,7 +26,7 @@ Today the stores design and print their tags in separate label software, either 
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
 | 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | Done: 2a to 2g and the early print test (2f zones and 2g on 2026-12-10); 2h skipped for now |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | Part 1 (no tag printer needed) done 2026-12-10; paper size and position wait for the printers |
-| 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | 4a committed 2026-12-10; 4b next |
+| 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | 4a and 4b committed 2026-12-10 |
 
 The designer comes before printing on purpose. Screen and paper use the **same drawing code** (only the scale changes: about 96 dots per inch on screen, 203 or 300 on a label printer). That keeps what you see and what prints the same, so printing is a thin layer at the end, done when the borrowed printers are here.
 
@@ -60,7 +60,7 @@ All label units start with `uLabel` so they sort together.
 | `LabelDesigner.pas/.dfm` | `TfrmLabelDesigner`: the designer screen | All of the above | SQL |
 | `uLabelPage.pas` | The printer's page (dpi, paper, the part it can reach) and what won't fit, in words for the store | Design, units | VCL, printer, database |
 | `uLabelPrint.pas` (started in the early print test) | Prints designs to the tag printer, one label per page | Render, page, `uPrinting` | Forms |
-| `uLabelQueue.pas` (step 4) | What needs a tag; writes the print log | `DM.ConnFB` | Drawing |
+| `uLabelQueue.pas` (step 4) | What needs a tag (`NeedsTagCondition`, `TagStateColumn`, `ItemsNeedingTags`); writes the print log; the `IN (...)` lists for many items (`ItemNoLists`, also used by `uLabelItemData`) | A FireDAC connection passed in (no `PawnDM`: the label tests compile it) | Drawing |
 
 ### Element kinds (first version)
 
@@ -658,6 +658,33 @@ On the Perez Cash test database (the `PAWNDATA` alias):
     - On that item now: Needs New Tag is greyed out, Mark as Tagged is on. Print its tag or mark it: the tag icon is back.
     - On a red-tag item (old price), Needs New Tag is greyed out: it already needs one.
     - On a pawned item, the three are greyed out. On a PC with no tag printer, Print Tag isn't in the menu. With no design in the store, right-click shows no menu.
+
+### 4b built (2026-12-10, tested by the user the same day)
+
+- **Receive Stock has Print Tags**, after Item Pictures, under the receipt's items. It prints the tags of the receipt's items that need one (For Sale, with no tag yet or a red tag), in the grid's order, through the same confirmation as the Items screen. Those already tagged at their price and those no longer For Sale (sold, on layaway) are left out, and the confirmation counts them. Deleted items are skipped.
+  - When none needs a tag, it says so: every For Sale item already has a tag with its price (use Print Tag on the Items screen to print one again), or the receipt has no For Sale items.
+  - Shown when the store has a design and this PC has an item tag printer, as on the Items screen. Greyed out on a voided receipt and on one with no items left.
+  - After Yes, an open Items screen searches again, so its Tag column shows the new tags.
+- **`uLabelQueue.ItemsNeedingTags`**: of the items given, those that need a tag, by the same rule as the Items screen's Tag column (`TagStateColumn`), with the others counted (not For Sale, already tagged). Any screen holding item numbers can use it.
+- **`uLabelQueue.ItemNoLists`**: item numbers as `IN (...)` lists, each number once, 500 to a list. `LoadLabelTagItems` used to build its own; now both use this one.
+- **`LabelPrintTags.PriceTagsInUse`**: the store has a design. The Items screen and Receive Stock both ask it before showing tag controls.
+- `RunLabelTests.ps1`: 1894 checks pass (the IN lists are new). Print Tags itself needs the database: tested by hand.
+
+### 4b tests
+
+On the Perez Cash test database, with a design and the item tag printer set on this PC:
+
+1. **The button.** Receive Stock: **Print Tags** is at the bottom of the receipt's items, after Item Pictures. On a voided receipt it is greyed out.
+2. **A new receipt.**
+   - Make a receipt and add two items, one of them with Copies = 1 (3 items in all).
+   - **Print Tags**: "Print 3 price tags.", nothing left out. Print and answer **Yes**.
+   - With the Items screen open, its list refreshes; the three show the tag icon.
+3. **Nothing left to print.** Print Tags again: "Every For Sale item of this receipt already has a tag with its price."
+4. **A price change.** Edit one of the items and change its price. Print Tags: "Print 1 price tag.", "Left out: 2 already have a tag with their price." Cancel.
+5. **Not For Sale.** Sell one of the items (Sell Items). Print Tags: the sold item is counted as not For Sale.
+6. **Needs New Tag.** On the Items screen, right-click another item of the receipt, Needs New Tag. Back in Receive Stock, Print Tags includes it.
+7. **No answer Yes.** Print, then answer **No**: Print Tags still offers the same items.
+8. **Without tags.** On a PC with no item tag printer (Printer Settings), or with no design in the store, Receive Stock shows no Print Tags; reopen the screen after the change.
 
 ## Already in place
 

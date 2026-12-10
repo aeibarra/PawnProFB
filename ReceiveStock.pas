@@ -16,7 +16,9 @@
     Items:    TfrmEnterRcvItem (EnterRcvItem.pas), a smaller item form than
               the pawn / purchase one -- supplier stock is not reported to
               the police. One row per piece: "Copies" makes that many more
-              identical items, each with its own barcode. }
+              identical items, each with its own barcode.
+  Print Tags prints the price tags of the receipt's items that need one, as
+  the Items screen's Print Tags does (LabelPrintTags). }
 
 interface
 
@@ -43,6 +45,7 @@ type
     btnEditItem: TBitBtn;
     btnRemoveItem: TBitBtn;
     btnItemPictures: TBitBtn;
+    btnPrintTags: TBitBtn;
     lblTotals: TLabel;
     dbgItems: TDBGrid;
     pnBottom: TPanel;
@@ -65,6 +68,7 @@ type
     procedure btnEditItemClick(Sender: TObject);
     procedure btnRemoveItemClick(Sender: TObject);
     procedure btnItemPicturesClick(Sender: TObject);
+    procedure btnPrintTagsClick(Sender: TObject);
     procedure qryReceiptsAfterScroll(DataSet: TDataSet);
     procedure dsLinesDataChange(Sender: TObject; Field: TField);
     procedure qryItemNewRecord(DataSet: TDataSet);
@@ -93,7 +97,7 @@ implementation
 {$R *.dfm}
 
 uses System.DateUtils, System.StrUtils, PawnDM, PawnGlobal, EnterRcvItem, EditStockReceipt, uPawnDialogs,
-  Inventory, ItemPictures;
+  Inventory, ItemPictures, uPrinting, uLabelQueue, LabelPrintTags;
 
 const
   // Items and their cost count only the items still there: a deleted item keeps
@@ -150,6 +154,7 @@ begin
   qryReceipts.SQL.Text := ReceiptsSQL;
   qryLines.SQL.Text := LinesSQL;
   qryItem.SQL.Text := 'SELECT * FROM INVENTORY_ITEMS WHERE INV_ITEM_NO = :N';
+  btnPrintTags.Visible := PriceTagsInUse and CanPrint(pdPriceTag);
   RefreshReceipts;
 end;
 
@@ -349,6 +354,7 @@ begin
   btnEditItem.Enabled := IsOpen and (SelectedItemNo > 0);
   btnRemoveItem.Enabled := btnEditItem.Enabled;
   btnItemPictures.Enabled := (SelectedItemNo > 0) and ItemPicturesAvailable;
+  btnPrintTags.Enabled := IsOpen and (qryReceipts.FieldByName('ITEMS').AsInteger > 0);
 
   if not HasReceipt then
     begin
@@ -523,6 +529,52 @@ begin
   ItemNo := SelectedItemNo;
   if ItemNo > 0 then
     ShowItemPicturesForItem(Self, ItemNo);
+end;
+
+{ The tags of the receipt's items that need one (For Sale, with no tag yet or
+  a red tag), in the grid's order. The others are only counted, for the
+  confirmation to say why they are left out. }
+procedure TfrmReceiveStock.btnPrintTagsClick(Sender: TObject);
+var
+  ItemNos, Needing: TArray<integer>;
+  Bookmark: TBookmark;
+  NotForSale, AlreadyTagged: integer;
+begin
+  if not qryLines.Active or qryLines.IsEmpty then
+    exit;
+  ItemNos := nil;
+  qryLines.DisableControls;
+  Bookmark := qryLines.GetBookmark;
+  try
+    qryLines.First;
+    while not qryLines.Eof do
+      begin
+        if qryLines.FieldByName('ITEM_EXISTS').AsInteger = 1 then
+          ItemNos := ItemNos + [qryLines.FieldByName('INV_ITEM_NO').AsInteger];
+        qryLines.Next;
+      end;
+    qryLines.GotoBookmark(Bookmark);
+  finally
+    qryLines.FreeBookmark(Bookmark);
+    qryLines.EnableControls;
+  end;
+
+  Needing := ItemsNeedingTags(DM.ConnFB, ItemNos, NotForSale, AlreadyTagged);
+  if Needing = nil then
+    begin
+      if AlreadyTagged > 0 then
+        PawnInfo('Every For Sale item of this receipt already has a tag with its price.' + sLineBreak +
+                 sLineBreak +
+                 'To print one again, highlight it on the Items screen and click Print Tag.',
+                 'Print Tags', Self)
+      else
+        PawnInfo('This receipt has no For Sale items: price tags are for For Sale items.',
+                 'Print Tags', Self);
+      exit;
+    end;
+
+  if PrintPriceTags(Self, Needing, NotForSale, AlreadyTagged) then
+    RefreshItemsScreen;   // its Tag column
 end;
 
 { Deleted items keep their line, greyed: the receipt shows what came in. The

@@ -41,7 +41,7 @@ function LoadLabelTagItems(AConn: TFDConnection;
 implementation
 
 uses
-  System.SysUtils, System.Math, System.Variants, Data.DB, FireDAC.Stan.Param, PawnDM, uSaleTicket;
+  System.SysUtils, System.Variants, Data.DB, FireDAC.Stan.Param, PawnDM, uSaleTicket, uLabelQueue;
 
 const
   ItemColumns =
@@ -59,10 +59,8 @@ const
     'SELECT FIRST 1 ' + ItemColumns + ItemFrom +
     'WHERE UPPER(ii.INV_ITEM_BARCODE) = :CODE ' +
     'ORDER BY ii.INV_ITEM_NO DESC';
-  // Item numbers are integers, written into the list; a few hundred at a
-  // time, well inside Firebird's limit on an IN list.
+  // Item numbers are integers, written into the list (uLabelQueue.ItemNoLists).
   ItemsSQL = 'SELECT ' + ItemColumns + ItemFrom + 'WHERE ii.INV_ITEM_NO IN (%s)';
-  ItemsPerQuery = 500;
 
 function StoreName(AConn: TFDConnection): string;
 begin
@@ -137,7 +135,7 @@ var
   Found: TObjectDictionary<Integer, TLabelTagItem>;
   Q: TFDQuery;
   Store, List: string;
-  First, i, ItemNo: Integer;
+  ItemNo: Integer;
   Item: TLabelTagItem;
 begin
   Result := TObjectList<TLabelTagItem>.Create(True);
@@ -149,17 +147,8 @@ begin
     try
       Q.Connection := AConn;
       Store := StoreName(AConn);
-      First := 0;
-      while First <= High(AItemNos) do
+      for List in ItemNoLists(AItemNos) do
         begin
-          List := '';
-          for i := First to Min(First + ItemsPerQuery, Length(AItemNos)) - 1 do
-            begin
-              if List <> '' then
-                List := List + ',';
-              List := List + IntToStr(AItemNos[i]);
-            end;
-          Inc(First, ItemsPerQuery);
           Q.SQL.Text := Format(ItemsSQL, [List]);
           Q.Open;
           while not Q.Eof do

@@ -25,6 +25,9 @@ const
   TagHowAtStart = 'S';
   TagHowNeedsNew = 'U';
 
+  // Item numbers in one IN (...) list: well inside Firebird's limit.
+  ItemNosPerList = 500;
+
   // An item's tag, as TagStateColumn gives it.
   TagStateNone     = 0;   // never tagged, or not For Sale
   TagStateCurrent  = 1;   // its latest tag shows its price now
@@ -48,6 +51,18 @@ function NeedsTagCondition(const AItemAlias: string): string;
   tag when it is For Sale and its state is not TagStateCurrent. }
 function TagStateColumn(const AItemAlias: string): string;
 
+{ The item numbers as comma lists for an SQL IN (...), each number once, at
+  most APerList in a list; none for none. }
+function ItemNoLists(const AItemNos: TArray<Integer>;
+  APerList: Integer = ItemNosPerList): TArray<string>;
+
+{ Of these items, the ones that need a tag, in the order given, each once.
+  ANotForSale counts the others that aren't For Sale, AAlreadyTagged those
+  For Sale whose tag shows their price; an item that no longer exists is left
+  out of all three. }
+function ItemsNeedingTags(AConn: TFDConnection; const AItemNos: TArray<Integer>;
+  out ANotForSale, AAlreadyTagged: Integer): TArray<Integer>;
+
 { Records these tags as printed with the design ADesignName, all in one
   transaction. }
 procedure LogPrintedTags(AConn: TFDConnection; const ATags: TArray<TPrintedTag>;
@@ -65,7 +80,7 @@ procedure MarkItemNeedsNewTag(AConn: TFDConnection; AItemNo: Integer);
 implementation
 
 uses
-  System.SysUtils, Data.DB, FireDAC.Stan.Param;
+  System.SysUtils, System.Generics.Collections, Data.DB, FireDAC.Stan.Param;
 
 const
   // The PC, as the delete logs record it.
@@ -108,6 +123,86 @@ begin
                       TagStateOldPrice]) +
               'FROM PRICE_TAG_LOG tag_last WHERE ' + LatestTagIs(AItemAlias) + '), ' +
               Format('%0:d) ELSE %0:d END AS INTEGER)', [TagStateNone]);
+end;
+
+function ItemNoLists(const AItemNos: TArray<Integer>; APerList: Integer): TArray<string>;
+var
+  Seen: TDictionary<Integer, Boolean>;
+  List: string;
+  InList, ItemNo: Integer;
+begin
+  Result := nil;
+  if APerList < 1 then
+    APerList := 1;
+  Seen := TDictionary<Integer, Boolean>.Create;
+  try
+    List := '';
+    InList := 0;
+    for ItemNo in AItemNos do
+      if not Seen.ContainsKey(ItemNo) then
+        begin
+          Seen.Add(ItemNo, True);
+          if InList = APerList then
+            begin
+              Result := Result + [List];
+              List := '';
+              InList := 0;
+            end;
+          if List <> '' then
+            List := List + ',';
+          List := List + IntToStr(ItemNo);
+          Inc(InList);
+        end;
+    if List <> '' then
+      Result := Result + [List];
+  finally
+    Seen.Free;
+  end;
+end;
+
+function ItemsNeedingTags(AConn: TFDConnection; const AItemNos: TArray<Integer>;
+  out ANotForSale, AAlreadyTagged: Integer): TArray<Integer>;
+var
+  Needing: TDictionary<Integer, Boolean>;
+  Q: TFDQuery;
+  List: string;
+  ItemNo: Integer;
+begin
+  Result := nil;
+  ANotForSale := 0;
+  AAlreadyTagged := 0;
+  Needing := TDictionary<Integer, Boolean>.Create;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := AConn;
+    for List in ItemNoLists(AItemNos) do
+      begin
+        Q.SQL.Text := 'SELECT ii.INV_ITEM_NO, ii.INV_ITEM_STATUS, ' + TagStateColumn('ii') +
+                      ' AS TAG_STATE FROM INVENTORY_ITEMS ii WHERE ii.INV_ITEM_NO IN (' + List + ')';
+        Q.Open;
+        while not Q.Eof do
+          begin
+            if Q.FieldByName('INV_ITEM_STATUS').AsString <> 'S' then
+              Inc(ANotForSale)
+            else if Q.FieldByName('TAG_STATE').AsInteger = TagStateCurrent then
+              Inc(AAlreadyTagged)
+            else
+              Needing.Add(Q.FieldByName('INV_ITEM_NO').AsInteger, True);
+            Q.Next;
+          end;
+        Q.Close;
+      end;
+
+    for ItemNo in AItemNos do
+      if Needing.ContainsKey(ItemNo) then
+        begin
+          Result := Result + [ItemNo];
+          Needing.Remove(ItemNo);
+        end;
+  finally
+    Q.Free;
+    Needing.Free;
+  end;
 end;
 
 procedure LogPrintedTags(AConn: TFDConnection; const ATags: TArray<TPrintedTag>;
