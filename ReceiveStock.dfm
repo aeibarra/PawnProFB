@@ -294,6 +294,21 @@ object frmReceiveStock: TfrmReceiveStock
         Visible = False
         OnClick = btnPrintTagsClick
       end
+      object btnPrintTag: TBitBtn
+        Left = 813
+        Top = 6
+        Width = 140
+        Height = 43
+        Hint = 'Prints a price tag for the highlighted item'
+        Caption = 'Print Tag'
+        ImageIndex = 68
+        Images = DM.vilMain24
+        ParentShowHint = False
+        ShowHint = True
+        TabOrder = 5
+        Visible = False
+        OnClick = btnPrintTagClick
+      end
     end
     object dbgItems: TDBGrid
       AlignWithMargins = True

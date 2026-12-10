@@ -669,6 +669,8 @@ On the Perez Cash test database (the `PAWNDATA` alias):
 - **`uLabelQueue.ItemNoLists`**: item numbers as `IN (...)` lists, each number once, 500 to a list. `LoadLabelTagItems` used to build its own; now both use this one.
 - **`LabelPrintTags.PriceTagsInUse`**: the store has a design. The Items screen and Receive Stock both ask it before showing tag controls.
 - **A Tag column on the receipt's items** (asked for by the user after testing 4b, 2026-12-10), after Barcode, the same as the Items screen's: the tag icon, the red tag, or nothing. Shown when the store has a design. It refreshes after Print Tags and after editing an item. Code shared with the Items screen in `uGridIcons`: `DrawTagStateIcon` (tag state to icon) and `GridColumnByField`.
+- **Print Tag on Receive Stock too** (asked for by the user, 2026-12-10), after Print Tags: the highlighted item's tag, whatever its Tag column shows, as on the Items screen (a tag lost or damaged is printed again without leaving the receipt). Greyed out unless the highlighted item is For Sale, as Edit and Remove follow the highlight here; the check reads the status letter (`ITEM_STATUS` in the lines' SQL), not the status words.
+- **A single-tag icon for Print Tag** (asked for by the user, 2026-12-10): `TagSingle`, the back tag of the two-tag icon alone, centred, at the end of `DM.svgMain` and the three image lists (index 68). Print Tag on both screens uses it; Print Tags keeps the two tags, so one tag or many shows at a glance.
 - `RunLabelTests.ps1`: 1894 checks pass (the IN lists are new). Print Tags itself needs the database: tested by hand.
 
 ### 4b tests
@@ -687,6 +689,7 @@ On the Perez Cash test database, with a design and the item tag printer set on t
 7. **No answer Yes.** Print, then answer **No**: Print Tags still offers the same items.
 8. **Without tags.** On a PC with no item tag printer (Printer Settings), or with no design in the store, Receive Stock shows no Print Tags; reopen the screen after the change.
 9. **The Tag column.** Receipt 5's three items show the tag icon. Change an item's price: its tag turns red. Print Tags, Yes: back to the tag icon, and the highlighted item stays highlighted. With no design in the store, the column is gone.
+10. **Print Tag.** Highlight an item that already has its tag: Print Tag prints it anyway (Print Tags would leave it out). Highlight a sold item: Print Tag is greyed out. The Items screen's Print Tag shows the single tag too.
 
 ## Already in place
 

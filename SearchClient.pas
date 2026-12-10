@@ -3715,4 +3715,8 @@ begin
     Key := #0;
 end;
 
+initialization
+  // Three screens in one: messages open in the middle of the screen.
+  CenterDialogsOnScreenFor(TfrmClients);
+
 end.

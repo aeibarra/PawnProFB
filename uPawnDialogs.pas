@@ -34,7 +34,43 @@ function PawnChooseLayawayCloseReason(
   const Parent: TWinControl = nil
 ): TLayawayCloseReason;
 
+{ The dialogs above open in the middle of the form in front (the one they
+  belong to), except over the main form and the forms named here, where they
+  open in the middle of the screen: big screens with several parts, where
+  the middle of the form says nothing (Search Customer). Called once, from
+  the form's unit. }
+procedure CenterDialogsOnScreenFor(AFormClass: TCustomFormClass);
+
 implementation
+
+var
+  ScreenCenteredForms: TArray<TCustomFormClass>;
+
+procedure CenterDialogsOnScreenFor(AFormClass: TCustomFormClass);
+begin
+  ScreenCenteredForms := ScreenCenteredForms + [AFormClass];
+end;
+
+function CentersOnScreen(AForm: TForm): Boolean;
+var
+  C: TCustomFormClass;
+begin
+  Result := (AForm = nil) or (AForm = Application.MainForm) or not AForm.Visible or
+            (AForm.FormStyle = fsMDIChild);
+  if not Result then
+    for C in ScreenCenteredForms do
+      if AForm is C then
+        exit(True);
+end;
+
+{ Shows the dialog over the form in front, as TTaskDialog.Execute does, and
+  in its middle unless CentersOnScreen. }
+function ExecuteDialog(Dlg: TTaskDialog): Boolean;
+begin
+  if not CentersOnScreen(Screen.ActiveForm) then
+    Dlg.Flags := Dlg.Flags + [tfPositionRelativeToWindow];
+  Result := Dlg.Execute;
+end;
 
 function ResolveOwner(const Parent: TWinControl): TComponent;
 begin
@@ -96,7 +132,7 @@ begin
   try
     ConfigureStdTaskDialog(Dlg, Title, Msg, pdkInfo);
     Dlg.CommonButtons := [tcbOk];
-    Dlg.Execute;
+    ExecuteDialog(Dlg);
     Result := Dlg.ModalResult;
   finally
     Dlg.Free;
@@ -111,7 +147,7 @@ begin
   try
     ConfigureStdTaskDialog(Dlg, Title, Msg, pdkWarning);
     Dlg.CommonButtons := [tcbOk];
-    Dlg.Execute;
+    ExecuteDialog(Dlg);
     Result := Dlg.ModalResult;
   finally
     Dlg.Free;
@@ -126,7 +162,7 @@ begin
   try
     ConfigureStdTaskDialog(Dlg, Title, Msg, pdkError);
     Dlg.CommonButtons := [tcbOk];
-    Dlg.Execute;
+    ExecuteDialog(Dlg);
     Result := Dlg.ModalResult;
   finally
     Dlg.Free;
@@ -142,7 +178,7 @@ begin
     ConfigureStdTaskDialog(Dlg, Title, Msg, pdkConfirm);
     Dlg.CommonButtons := [tcbYes, tcbNo];
     Dlg.DefaultButton := tcbNo;
-    Dlg.Execute;
+    ExecuteDialog(Dlg);
     Result := Dlg.ModalResult = mrYes;
   finally
     Dlg.Free;
@@ -159,7 +195,7 @@ begin
     Dlg.CommonButtons := [tcbYes, tcbNo, tcbCancel];
     Dlg.DefaultButton := tcbYes;
     Dlg.Flags := Dlg.Flags + [tfAllowDialogCancellation];
-    if Dlg.Execute and (Dlg.ModalResult in [mrYes, mrNo]) then
+    if ExecuteDialog(Dlg) and (Dlg.ModalResult in [mrYes, mrNo]) then
       Result := Dlg.ModalResult
     else
       Result := mrCancel;
@@ -215,7 +251,7 @@ begin
 
     Dlg.DefaultButton := tcbCancel;
 
-    if Dlg.Execute then
+    if ExecuteDialog(Dlg) then
     begin
       if Dlg.ModalResult = BtnPaid.ModalResult then
         Result := lcrPaidOffReleaseItem

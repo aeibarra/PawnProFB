@@ -4748,6 +4748,11 @@ object DM: TDM
         CollectionIndex = 74
         CollectionName = 'LabelDesigner'
         Name = 'LabelDesigner'
+      end
+      item
+        CollectionIndex = 75
+        CollectionName = 'TagSingle'
+        Name = 'TagSingle'
       end>
     ImageCollection = svgMain
     Width = 40
@@ -7867,6 +7872,28 @@ object DM: TDM
           'fill="#f78f8f" stroke="#c74343"/><path d="M29,29l2,4.5l2-4.5z" f' +
           'ill="#ffe0b2" stroke="#ba9b48" stroke-linejoin="round"/><path d=' +
           '"M30.4,32.2l0.6,1.3l0.6-1.3z" fill="#36404d"/></g></svg>'
+      end
+      item
+        IconName = 'TagSingle'
+        SVGText = 
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" widt' +
+          'h="40px" height="40px"><g transform="translate(3,3)"><path fill=' +
+          '"#b6dcfe" d="M14.93,32.5c-0.478,0-0.927-0.186-1.265-0.524L2.024,' +
+          '20.336c-0.697-0.698-0.697-1.833,0-2.53L17.739,2.133c0.408-0.408,' +
+          '0.952-0.633,1.53-0.633H30c1.379,0,2.5,1.122,2.5,2.5v10.77c0,0.59' +
+          '9-0.243,1.184-0.667,1.607L16.194,31.976C15.856,32.314,15.407,32.' +
+          '5,14.93,32.5z M28,4.5c-0.827,0-1.5,0.673-1.5,1.5s0.673,1.5,1.5,1' +
+          '.5s1.5-0.673,1.5-1.5S28.827,4.5,28,4.5z"/><path fill="#4788c7" d' +
+          '="M30,2c1.103,0,2,0.897,2,2v10.77c0,0.474-0.185,0.918-0.52,1.253' +
+          'l-15.639,15.6C15.597,31.866,15.274,32,14.929,32c-0.344,0-0.668-0' +
+          '.134-0.911-0.377l-11.64-11.64c-0.502-0.502-0.502-1.32-0.001-1.82' +
+          '2L18.092,2.487C18.406,2.173,18.824,2,19.269,2H30 M28,8c1.103,0,2' +
+          '-0.897,2-2s-0.897-2-2-2s-2,0.897-2,2S26.897,8,28,8 M30,1H19.269c' +
+          '-0.706,0-1.383,0.28-1.883,0.779L1.671,17.453c-0.894,0.894-0.894,' +
+          '2.343,0,3.237l11.64,11.64c0.447,0.447,1.033,0.67,1.618,0.67c0.58' +
+          '6,0,1.172-0.223,1.618-0.67l15.639-15.599C32.707,16.211,33,15.506' +
+          ',33,14.77V4C33,2.343,31.657,1,30,1L30,1z M28,7c-0.552,0-1-0.448-' +
+          '1-1s0.448-1,1-1s1,0.448,1,1S28.552,7,28,7L28,7z"/></g></svg>'
       end>
     Left = 67
     Top = 365
@@ -8213,6 +8240,11 @@ object DM: TDM
         CollectionIndex = 74
         CollectionName = 'LabelDesigner'
         Name = 'LabelDesigner'
+      end
+      item
+        CollectionIndex = 75
+        CollectionName = 'TagSingle'
+        Name = 'TagSingle'
       end>
     ImageCollection = svgMain
     Width = 32
@@ -9583,6 +9615,11 @@ object DM: TDM
         CollectionIndex = 74
         CollectionName = 'LabelDesigner'
         Name = 'LabelDesigner'
+      end
+      item
+        CollectionIndex = 75
+        CollectionName = 'TagSingle'
+        Name = 'TagSingle'
       end>
     ImageCollection = svgMain
     Width = 20

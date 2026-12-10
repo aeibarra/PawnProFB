@@ -17,9 +17,9 @@
               the pawn / purchase one -- supplier stock is not reported to
               the police. One row per piece: "Copies" makes that many more
               identical items, each with its own barcode.
-  Print Tags prints the price tags of the receipt's items that need one, as
-  the Items screen's Print Tags does (LabelPrintTags), and the Tag column
-  shows them as the Items screen's does. }
+  Print Tags prints the price tags of the receipt's items that need one, and
+  Print Tag the highlighted item's, as on the Items screen (LabelPrintTags);
+  the Tag column shows them as the Items screen's does. }
 
 interface
 
@@ -47,6 +47,7 @@ type
     btnRemoveItem: TBitBtn;
     btnItemPictures: TBitBtn;
     btnPrintTags: TBitBtn;
+    btnPrintTag: TBitBtn;
     lblTotals: TLabel;
     dbgItems: TDBGrid;
     pnBottom: TPanel;
@@ -70,6 +71,7 @@ type
     procedure btnRemoveItemClick(Sender: TObject);
     procedure btnItemPicturesClick(Sender: TObject);
     procedure btnPrintTagsClick(Sender: TObject);
+    procedure btnPrintTagClick(Sender: TObject);
     procedure qryReceiptsAfterScroll(DataSet: TDataSet);
     procedure dsLinesDataChange(Sender: TObject; Field: TField);
     procedure qryItemNewRecord(DataSet: TDataSet);
@@ -85,6 +87,8 @@ type
     function CurrentReceiptNo: integer;
     function CurrentReceiptVoided: boolean;
     function SelectedItemNo: integer;
+    function SelectedItemForSale: boolean;
+    procedure TagsPrinted;
     function EditItem(InvItemNo: integer; GroupSize: integer; out ApplyToGroup: boolean;
       out Copies: integer): boolean;
     procedure RefreshItemsScreen;
@@ -136,7 +140,7 @@ const
     '            WHEN i.INV_ITEM_STATUS = ''R'' THEN ''' + PawnItemStatus_Redeemed + ''' ' +
     '            WHEN i.INV_ITEM_STATUS = ''C'' THEN ''' + PawnItemStatus_Melted + ''' ' +
     '            ELSE i.INV_ITEM_STATUS END AS STATUS, ' +
-    '       IIF(i.INV_ITEM_NO IS NULL, 0, 1) AS ITEM_EXISTS, ' +
+    '       IIF(i.INV_ITEM_NO IS NULL, 0, 1) AS ITEM_EXISTS, i.INV_ITEM_STATUS AS ITEM_STATUS, ' +
     // The Tag column: filled in from uLabelQueue.TagStateColumn (FormCreate).
     '       %s AS TAG_STATE ' +
     'FROM STOCK_RECEIPT_LINES l ' +
@@ -162,6 +166,7 @@ begin
   TagsInUse := PriceTagsInUse;
   GridColumnByField(dbgItems, 'TAG_STATE').Visible := TagsInUse;
   btnPrintTags.Visible := TagsInUse and CanPrint(pdPriceTag);
+  btnPrintTag.Visible := btnPrintTags.Visible;
   RefreshReceipts;
 end;
 
@@ -346,6 +351,11 @@ begin
     Result := qryLines.FieldByName('INV_ITEM_NO').AsInteger;
 end;
 
+function TfrmReceiveStock.SelectedItemForSale: boolean;
+begin
+  Result := (SelectedItemNo > 0) and (qryLines.FieldByName('ITEM_STATUS').AsString = 'S');
+end;
+
 { Buttons, and the totals of the selected receipt: items still on it and their
   cost, against the invoice total (red when they differ). }
 procedure TfrmReceiveStock.UpdateState;
@@ -363,6 +373,7 @@ begin
   btnRemoveItem.Enabled := btnEditItem.Enabled;
   btnItemPictures.Enabled := (SelectedItemNo > 0) and ItemPicturesAvailable;
   btnPrintTags.Enabled := IsOpen and (qryReceipts.FieldByName('ITEMS').AsInteger > 0);
+  btnPrintTag.Enabled := SelectedItemForSale;   // price tags are for For Sale items
 
   if not HasReceipt then
     begin
@@ -582,10 +593,21 @@ begin
     end;
 
   if PrintPriceTags(Self, Needing, NotForSale, AlreadyTagged) then
-    begin
-      RefreshLines(SelectedItemNo);   // the Tag column
-      RefreshItemsScreen;             // and the Items screen's
-    end;
+    TagsPrinted;
+end;
+
+{ The highlighted item's tag, whatever its Tag column shows: a tag lost or
+  damaged is printed again from here. }
+procedure TfrmReceiveStock.btnPrintTagClick(Sender: TObject);
+begin
+  if SelectedItemForSale and PrintPriceTags(Self, [SelectedItemNo], 0) then
+    TagsPrinted;
+end;
+
+procedure TfrmReceiveStock.TagsPrinted;
+begin
+  RefreshLines(SelectedItemNo);   // the Tag column
+  RefreshItemsScreen;             // and the Items screen's
 end;
 
 { Deleted items keep their line, greyed: the receipt shows what came in. The

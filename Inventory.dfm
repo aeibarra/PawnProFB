@@ -4,7 +4,7 @@ object frmInventory: TfrmInventory
   BorderIcons = [biSystemMenu, biMaximize]
   Caption = 'Items'
   ClientHeight = 720
-  ClientWidth = 1931
+  ClientWidth = 1937
   Color = clBtnFace
   Font.Charset = ANSI_CHARSET
   Font.Color = clWindowText
@@ -20,16 +20,16 @@ object frmInventory: TfrmInventory
     AlignWithMargins = True
     Left = 3
     Top = 656
-    Width = 1925
+    Width = 1931
     Height = 61
     Align = alBottom
     TabOrder = 1
-    ExplicitWidth = 1785
+    ExplicitWidth = 1925
     DesignSize = (
-      1925
+      1931
       61)
     object btnClose: TBitBtn
-      Left = 1795
+      Left = 1801
       Top = 11
       Width = 100
       Height = 41
@@ -42,28 +42,28 @@ object frmInventory: TfrmInventory
       ModalResult = 2
       TabOrder = 0
       OnClick = btnCloseClick
-      ExplicitLeft = 1655
+      ExplicitLeft = 1795
     end
   end
   object Panel1: TPanel
     Left = 202
     Top = 0
-    Width = 1068
+    Width = 1074
     Height = 653
     Align = alClient
     BevelOuter = bvNone
     TabOrder = 0
-    ExplicitWidth = 928
+    ExplicitWidth = 1068
     object pnTop: TPanel
       AlignWithMargins = True
       Left = 3
       Top = 3
-      Width = 1062
+      Width = 1068
       Height = 65
       Align = alTop
       BevelOuter = bvNone
       TabOrder = 0
-      ExplicitWidth = 922
+      ExplicitWidth = 1062
       object gbItemStatus: TGroupBox
         AlignWithMargins = True
         Left = 13
@@ -269,23 +269,24 @@ object frmInventory: TfrmInventory
     object Panel5: TPanel
       Left = 0
       Top = 71
-      Width = 1068
+      Width = 1074
       Height = 437
       Align = alClient
       BevelOuter = bvNone
       Caption = 'Panel5'
       TabOrder = 1
-      ExplicitWidth = 928
+      ExplicitWidth = 1068
       object dbgItems: TDBGrid
         AlignWithMargins = True
         Left = 3
         Top = 3
-        Width = 1062
+        Width = 1068
         Height = 385
         Align = alClient
         DataSource = dsInvItems
         Options = [dgTitles, dgIndicator, dgColumnResize, dgColLines, dgRowLines, dgTabs, dgRowSelect, dgConfirmDelete, dgCancelOnExit]
         ParentShowHint = False
+        PopupMenu = pmItems
         ReadOnly = True
         ShowHint = True
         TabOrder = 0
@@ -294,7 +295,6 @@ object frmInventory: TfrmInventory
         TitleFont.Height = -13
         TitleFont.Name = 'Segoe UI'
         TitleFont.Style = []
-        PopupMenu = pmItems
         OnDrawColumnCell = dbgItemsDrawColumnCell
         OnDblClick = dbgItemsDblClick
         OnMouseDown = dbgItemsMouseDown
@@ -421,14 +421,14 @@ object frmInventory: TfrmInventory
       object Panel7: TPanel
         Left = 0
         Top = 391
-        Width = 1068
+        Width = 1074
         Height = 46
         Align = alBottom
         BevelOuter = bvNone
         TabOrder = 1
-        ExplicitWidth = 928
+        ExplicitWidth = 1068
         object lblTotals: TLabel
-          Left = 23
+          Left = 14
           Top = 15
           Width = 77
           Height = 17
@@ -441,7 +441,7 @@ object frmInventory: TfrmInventory
           ParentFont = False
         end
         object btnUndoSale: TRzBitBtn
-          Left = 256
+          Left = 145
           Top = 4
           Width = 145
           Height = 40
@@ -455,7 +455,7 @@ object frmInventory: TfrmInventory
           Spacing = 0
         end
         object btnSellItems: TRzBitBtn
-          Left = 409
+          Left = 298
           Top = 4
           Width = 145
           Height = 40
@@ -466,7 +466,7 @@ object frmInventory: TfrmInventory
           Font.Name = 'Segoe UI Semibold'
           Font.Style = [fsBold]
           ParentFont = False
-          TabOrder = 1
+          TabOrder = 5
           Visible = False
           OnClick = btnSellItemsClick
           ImageIndex = 48
@@ -475,11 +475,13 @@ object frmInventory: TfrmInventory
           Spacing = 0
         end
         object btnPrintLabel: TRzBitBtn
-          Left = 581
+          Left = 470
           Top = 4
           Width = 145
           Height = 40
-          Hint = 'Prints a price tag for each item in the list that needs one: no tag yet, or a red tag'
+          Hint = 
+            'Prints a price tag for each item in the list that needs one: no ' +
+            'tag yet, or a red tag'
           Caption = 'Print Tags'
           ParentShowHint = False
           ShowHint = True
@@ -488,11 +490,11 @@ object frmInventory: TfrmInventory
           OnClick = btnPrintLabelClick
           ImageIndex = 11
           Images = DM.vilMain24
-          Margin = 10
+          Margin = 20
           Spacing = 0
         end
         object btnPrintOneLabel: TRzBitBtn
-          Left = 760
+          Left = 624
           Top = 4
           Width = 145
           Height = 40
@@ -503,13 +505,13 @@ object frmInventory: TfrmInventory
           TabOrder = 3
           Visible = False
           OnClick = btnPrintOneLabelClick
-          ImageIndex = 11
+          ImageIndex = 68
           Images = DM.vilMain24
-          Margin = 10
+          Margin = 20
           Spacing = -2
         end
         object btnItemPictures: TRzBitBtn
-          Left = 760
+          Left = 790
           Top = 4
           Width = 145
           Height = 40
@@ -521,7 +523,7 @@ object frmInventory: TfrmInventory
           Margin = 10
         end
         object btnMarkTagged: TRzBitBtn
-          Left = 400
+          Left = 289
           Top = 4
           Width = 160
           Height = 40
@@ -531,7 +533,7 @@ object frmInventory: TfrmInventory
           Caption = 'Mark as Tagged'
           ParentShowHint = False
           ShowHint = True
-          TabOrder = 5
+          TabOrder = 1
           Visible = False
           OnClick = btnMarkTaggedClick
           ImageIndex = 13
@@ -543,17 +545,17 @@ object frmInventory: TfrmInventory
     object GroupBox1: TGroupBox
       Left = 0
       Top = 508
-      Width = 1068
+      Width = 1074
       Height = 145
       Align = alBottom
       Caption = 'Stones'
       TabOrder = 2
-      ExplicitWidth = 928
+      ExplicitWidth = 1068
       object dbGridStones: TDBGrid
         AlignWithMargins = True
         Left = 5
         Top = 22
-        Width = 1058
+        Width = 1064
         Height = 118
         Align = alClient
         DataSource = dsStones
@@ -639,7 +641,7 @@ object frmInventory: TfrmInventory
     end
   end
   object pnSales: TSplitView
-    Left = 1270
+    Left = 1276
     Top = 0
     Width = 661
     Height = 653
@@ -654,7 +656,7 @@ object frmInventory: TfrmInventory
     OnClosing = pnSalesSliding
     OnOpened = pnSalesOpened
     OnOpening = pnSalesSliding
-    ExplicitLeft = 1130
+    ExplicitLeft = 1270
     object pnSaleStrip: TRzPanel
       AlignWithMargins = True
       Left = 3
