@@ -596,7 +596,8 @@ begin
                 [FEditor.Design.Name, Values, Target.PrinterName,
                  LabelSizeText(FEditor.Design.WidthMM, FEditor.Design.HeightMM, FUnit),
                  DescribeLabelPage(Page, FUnit)]);
-  Warnings := LabelFitWarnings(FEditor.Design, Page, FUnit);
+  Warnings := LabelFitWarnings(FEditor.Design, Page, FUnit) +
+              MissingFontWarnings(FEditor.Design, LabelFontInstalled);
   if Warnings <> nil then
     begin
       Msg := Msg + #13#10#13#10'Watch out:';

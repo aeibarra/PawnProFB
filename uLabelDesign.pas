@@ -138,6 +138,9 @@ type
       drawn on top when several are there. No-print zones count last, so a
       field over a zone is found before the zone. -1 when none is. }
     function ElementAt(const AXMM, AYMM, AToleranceMM: Double): Integer;
+    { The fonts the design's fields and fixed text use, each once (compared
+      without case), in the order they first appear. }
+    function FontNames: TArray<string>;
     { The layout (size and elements) as JSON, without the name. }
     function ToJSON: string;
     { Replaces the layout with the one in AJSON; the name is kept. Raises
@@ -374,6 +377,25 @@ end;
 function MMNumber(const AValue: Double): TJSONNumber;
 begin
   Result := TJSONNumber.Create(SimpleRoundTo(AValue, -3));
+end;
+
+function TLabelDesign.FontNames: TArray<string>;
+var
+  E: TLabelElement;
+  Name: string;
+  Seen: Boolean;
+begin
+  Result := nil;
+  for E in FElements do
+    if E.HasFont then
+      begin
+        Seen := False;
+        for Name in Result do
+          if SameText(Name, E.FontName) then
+            Seen := True;
+        if not Seen then
+          Result := Result + [E.FontName];
+      end;
 end;
 
 function TLabelDesign.ToJSON: string;

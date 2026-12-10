@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) tested and committed 2026-12-10; 2h (undo) skipped for now, so step 3 (printing) comes next.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) tested and committed 2026-12-10; 2h (undo) skipped for now. Step 3 split (the user, 2026-12-10): part 1, what needs no tag printer, tested and committed 2026-12-10; paper size and position wait for the borrowed tag printers; step 4 (label queue) next.
 
 ## Goal
 
@@ -25,7 +25,7 @@ Today the stores design and print their tags in separate label software, either 
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
 | 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | Done: 2a to 2g and the early print test (2f zones and 2g on 2026-12-10); 2h skipped for now |
-| 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
+| 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | Part 1 (no tag printer needed) done 2026-12-10; paper size and position wait for the printers |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
 The designer comes before printing on purpose. Screen and paper use the **same drawing code** (only the scale changes: about 96 dots per inch on screen, 203 or 300 on a label printer). That keeps what you see and what prints the same, so printing is a thin layer at the end, done when the borrowed printers are here.
@@ -506,8 +506,32 @@ The user decided on 2026-12-10 to leave undo for a later phase: labels are small
 - One label per page.
 - Decide: set the paper size from the design (`DEVMODE` custom size), or ask the store to set the label stock in the driver, after trying the borrowed printers' drivers.
 - Decide: a per-printer position adjustment (left and top, in mm), set with the framed test label. The Epson printed 1.6 mm left of where its driver said (early print test results). Build it if the tag printers are off too.
-- Warn before printing when a design uses a font this PC hasn't got (designs are shared by all the store's PCs; 2d keeps such a font by name).
+- Warn before printing when a design uses a font this PC hasn't got (designs are shared by all the store's PCs; 2d keeps such a font by name). **Done in part 1.**
 - Test on every borrowed printer; record model, driver, dpi, label stock and result in a table here.
+
+Split on 2026-12-10, at the user's choice: no store's tag printer is at hand yet. **Part 1** builds what needs none. The paper size and the position adjustment are decided with the borrowed printers, after step 4 if they come later.
+
+### Step 3, part 1 built (2026-12-10, tested by the user the same day)
+
+- **A missing font is warned about before printing.** Test Print's confirmation now also says when the design uses a font this PC hasn't got: "This PC hasn't got the font "X", so that text will print in another font, which may not fit its box. Install the font on this PC, or pick another one in the designer." Several missing fonts are named in one sentence. Windows would otherwise print in a font of its own choosing without a word.
+- **Several tags print in one job, one label per page** (`PrintLabels`). Test Print uses it for its one label; step 4's Items screen and Receive Stock will print many.
+- Code:
+  - `TLabelDesign.FontNames`: the fonts the fields and fixed text use, each once.
+  - `uLabelPage.MissingFontWarnings`: the sentence; pure, with the font check passed in (`TFontInstalledFunc`).
+  - `uLabelRender.LabelFontInstalled`: asks Windows, without case.
+  - `uLabelPrint.PrintLabels`; `PrintLabel` is now one label through it.
+- `RunLabelTests.ps1`: 1862 checks pass.
+
+### Step 3, part 1 tests
+
+1. **Test Print** on any design with Arial fonts: the confirmation is as before, with no font warning.
+2. Make a font go missing. In the designer, **Copy** the sample design, then in your database tool run:
+   `UPDATE LABEL_DESIGNS SET LAYOUT = REPLACE(LAYOUT, '"font":"Arial"', '"font":"Missing Test Font"') WHERE DESIGN_NAME = 'Sample tag 2.2 x 0.5 in copy';`
+   (Any design name works; this one is the copy's.)
+3. Reopen the designer and open that copy. Selecting a field shows "Missing Test Font" in the Font box; the label on screen is drawn in Windows' stand-in.
+4. **Test Print**: under "Watch out", the confirmation says "This PC hasn't got the font "Missing Test Font" ...". **No** prints nothing.
+5. Pick Arial for every field again (or delete the copy): the warning is gone.
+6. **Test Print** to Print to PDF and to the Epson: one label, as before.
 
 ## Step 4: label queue
 

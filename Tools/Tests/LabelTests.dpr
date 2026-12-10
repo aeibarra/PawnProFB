@@ -8,7 +8,8 @@
   fixed text), text too long for its box, the printer's page and fit
   warnings (uLabelPage), barcodes (uLabelBarcode: Code 128, checked
   against reportlab's tables; bars in whole printer dots), turned
-  elements and no-print zones (2f). Run after any change to the uLabel* units:
+  elements and no-print zones (2f), copy names (2g) and missing fonts
+  (step 3). Run after any change to the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
 
@@ -2762,6 +2763,60 @@ begin
   end;
 end;
 
+{ ---- step 3: printing ---- }
+
+procedure MissingFonts;
+var
+  D: TLabelDesign;
+  Names, Warnings: TArray<string>;
+  Missing: TArray<string>;
+  Installed: TFontInstalledFunc;
+begin
+  D := TLabelDesign.Create;
+  try
+    D.AddText('Hi', 0, 0, 5, 3).FontName := 'Arial';
+    D.AddField(LabelFieldPrice, 0, 0, 5, 3).FontName := 'Tahoma';
+    D.AddField(LabelFieldWeight, 0, 0, 5, 3).FontName := 'arial';
+    D.AddBarcode(0, 0, 20, 5).FontName := 'Barcode Font';   // not used: not counted
+    D.AddZone(0, 0, 5, 5);
+    Names := D.FontNames;
+    CheckInt(Length(Names), 2, 'font names: each once');
+    Check((Names[0] = 'Arial') and (Names[1] = 'Tahoma'), 'font names: in the order they appear');
+
+    Missing := nil;
+    Installed :=
+      function(const AName: string): Boolean
+      var
+        M: string;
+      begin
+        for M in Missing do
+          if SameText(M, AName) then
+            exit(False);
+        Result := True;
+      end;
+    CheckInt(Length(MissingFontWarnings(D, Installed)), 0, 'every font here: no warning');
+    Missing := ['Tahoma'];
+    Warnings := MissingFontWarnings(D, Installed);
+    CheckInt(Length(Warnings), 1, 'a font missing: one warning');
+    Check(Pos('the font "Tahoma",', Warnings[0]) > 0, 'it names the font: ' + Warnings[0]);
+    D.AddText('Ho', 0, 0, 5, 3).FontName := 'Brush Script';
+    Missing := ['Tahoma', 'Brush Script', 'ARIAL'];
+    Warnings := MissingFontWarnings(D, Installed);
+    CheckInt(Length(Warnings), 1, 'three fonts missing: still one warning');
+    Check(Pos('the fonts "Arial", "Tahoma" and "Brush Script",', Warnings[0]) > 0,
+          'it names them all: ' + Warnings[0]);
+
+    // This PC's own fonts.
+    Check(LabelFontInstalled('Arial'), 'Arial is installed');
+    Check(LabelFontInstalled('arial'), 'without case');
+    Check(not LabelFontInstalled('No Such Font PawnPro'), 'a font that isn''t: not installed');
+    Check(not LabelFontInstalled(''), 'no name: not installed');
+    Check(not LabelFontInstalled(StringOfChar('A', 40)), 'a name too long for Windows: not installed');
+  finally
+    D.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -2816,6 +2871,7 @@ begin
     ZoneSaved;
     ZoneDrawing;
     EditorZones;
+    MissingFonts;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do

@@ -36,6 +36,10 @@ type
     OffsetYDots: Integer;
   end;
 
+  { Whether this PC has a font (uLabelRender.LabelFontInstalled; the tests
+    pass their own). }
+  TFontInstalledFunc = reference to function(const AFontName: string): Boolean;
+
 { A page from what the printer's driver reports, in dots (GetDeviceCaps:
   LOGPIXELSX/Y, PHYSICALWIDTH/HEIGHT, PHYSICALOFFSETX/Y, HORZRES/VERTRES). }
 function LabelPageFromCaps(const APrinterName: string; ADpiX, ADpiY,
@@ -51,6 +55,12 @@ function DescribeLabelPage(const APage: TLabelPage; AUnit: TLabelUnit): string;
   reach, dots that aren't square. Empty when the label fits. }
 function LabelFitWarnings(ADesign: TLabelDesign; const APage: TLabelPage;
   AUnit: TLabelUnit): TArray<string>;
+
+{ The fonts ADesign uses that this PC hasn't got (AFontInstalled says
+  which it has), as one sentence: their text would print in a font Windows
+  picks instead, which may not fit its box. Empty when every font is here. }
+function MissingFontWarnings(ADesign: TLabelDesign;
+  const AFontInstalled: TFontInstalledFunc): TArray<string>;
 
 { "2.2 x 0.5 in" }
 function LabelSizeText(const AWidthMM, AHeightMM: Double; AUnit: TLabelUnit): string;
@@ -114,6 +124,36 @@ begin
   Result := Format('%s, paper %s, printing from %s on the left and %s at the top',
     [Dpi, LabelSizeText(APage.PaperWidthMM, APage.PaperHeightMM, AUnit),
      LengthText(APage.PrintableLeftMM, AUnit), LengthText(APage.PrintableTopMM, AUnit)]);
+end;
+
+function MissingFontWarnings(ADesign: TLabelDesign;
+  const AFontInstalled: TFontInstalledFunc): TArray<string>;
+var
+  Missing: TArray<string>;
+  Name, Names: string;
+  i: Integer;
+begin
+  Missing := nil;
+  for Name in ADesign.FontNames do
+    if not AFontInstalled(Name) then
+      Missing := Missing + ['"' + Name + '"'];
+  if Missing = nil then
+    exit(nil);
+
+  // "A"; "A" and "B"; "A", "B" and "C"
+  Names := Missing[0];
+  for i := 1 to High(Missing) do
+    if i = High(Missing) then
+      Names := Names + ' and ' + Missing[i]
+    else
+      Names := Names + ', ' + Missing[i];
+  if Length(Missing) = 1 then
+    Names := 'the font ' + Names
+  else
+    Names := 'the fonts ' + Names;
+  Result := [Format('This PC hasn''t got %s, so that text will print in another font, ' +
+                    'which may not fit its box. Install the font on this PC, or pick ' +
+                    'another one in the designer.', [Names])];
 end;
 
 function LabelFitWarnings(ADesign: TLabelDesign; const APage: TLabelPage;

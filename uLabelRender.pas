@@ -206,6 +206,10 @@ function FitElementFont(ACanvas: TCanvas; AElement: TLabelElement; const AText: 
   (FontLineTooTall). A design that already has one keeps it. }
 function LabelFontNames: TArray<string>;
 
+{ Whether this PC has the font, under that name (without case), in any
+  form; a design made on another PC may use one it hasn't got. }
+function LabelFontInstalled(const AFontName: string): Boolean;
+
 implementation
 
 uses
@@ -828,6 +832,34 @@ begin
     Result := List.ToStringArray;
   finally
     List.Free;
+  end;
+end;
+
+function FoundFont(ALogFont: PEnumLogFontEx; AMetric: PNewTextMetricEx; AFontType: DWORD;
+  AFound: LPARAM): Integer; stdcall;
+begin
+  PBoolean(AFound)^ := True;
+  Result := 0;   // one is enough
+end;
+
+function LabelFontInstalled(const AFontName: string): Boolean;
+var
+  LogFont: TLogFont;
+  DC: HDC;
+  Name: string;
+begin
+  Result := False;
+  Name := Trim(AFontName);
+  if (Name = '') or (Length(Name) >= Length(LogFont.lfFaceName)) then
+    exit;
+  FillChar(LogFont, SizeOf(LogFont), 0);
+  LogFont.lfCharSet := DEFAULT_CHARSET;
+  StrPLCopy(LogFont.lfFaceName, Name, Length(LogFont.lfFaceName) - 1);
+  DC := GetDC(0);
+  try
+    EnumFontFamiliesEx(DC, LogFont, @FoundFont, LPARAM(@Result), 0);
+  finally
+    ReleaseDC(0, DC);
   end;
 end;
 

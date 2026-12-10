@@ -22,10 +22,14 @@ uses
   printer is not installed. }
 function ReadLabelPage(const APrinterName: string; out APage: TLabelPage): Boolean;
 
-{ Prints ADesign with AValues on one page of APrinterName. ATestFrame adds a
-  thin frame on the label's edge, to measure the print and see where it
-  lands. False when nothing printed: the printer is not installed, or the
-  print was cancelled (Microsoft Print to PDF asks for a file name). }
+{ Prints ADesign on APrinterName once for each of AValues (one item each),
+  one label per page, in one print job. ATestFrame adds a thin frame on each
+  label's edge, to measure the print and see where it lands. False when
+  nothing printed: no values, the printer is not installed, or the print was
+  cancelled (Microsoft Print to PDF asks for a file name). }
+function PrintLabels(const APrinterName: string; ADesign: TLabelDesign;
+  const AValues: TArray<TLabelValues>; ATestFrame: Boolean): Boolean;
+{ One label: PrintLabels with one item's values. }
 function PrintLabel(const APrinterName: string; ADesign: TLabelDesign; AValues: TLabelValues;
   ATestFrame: Boolean): Boolean;
 
@@ -59,32 +63,43 @@ begin
   end;
 end;
 
-function PrintLabel(const APrinterName: string; ADesign: TLabelDesign; AValues: TLabelValues;
-  ATestFrame: Boolean): Boolean;
+function PrintLabels(const APrinterName: string; ADesign: TLabelDesign;
+  const AValues: TArray<TLabelValues>; ATestFrame: Boolean): Boolean;
 var
-  OldIdx: Integer;
+  OldIdx, i: Integer;
   Page: TLabelPage;
+  Scale: TLabelScale;
   Options: TLabelDrawOptions;
 begin
+  if AValues = nil then
+    exit(False);
   OldIdx := Printer.PrinterIndex;
   Result := SelectPrinter(APrinterName, '');
   if not Result then
     exit;
   try
-    Printer.Title := 'PawnPro price tag';
+    if Length(AValues) = 1 then
+      Printer.Title := 'PawnPro price tag'
+    else
+      Printer.Title := Format('PawnPro price tags (%d)', [Length(AValues)]);
     Printer.BeginDoc;
     // A cancelled Save As (Print to PDF) leaves no print job, and no error.
     if not Printer.Printing then
       exit(False);
     try
       Page := PageOfDC(APrinterName, Printer.Canvas.Handle);
+      // Drawing is measured from the reachable part's corner: the paper's
+      // corner is up and to the left of it.
+      Scale := LabelScale(Page.DpiX, 1, Point(-Page.OffsetXDots, -Page.OffsetYDots));
       Options := [];
       if ATestFrame then
         Include(Options, ldoEdgeFrame);
-      // Drawing is measured from the reachable part's corner: the paper's
-      // corner is up and to the left of it.
-      DrawLabel(Printer.Canvas, ADesign, AValues,
-                LabelScale(Page.DpiX, 1, Point(-Page.OffsetXDots, -Page.OffsetYDots)), Options);
+      for i := 0 to High(AValues) do
+        begin
+          if i > 0 then
+            Printer.NewPage;
+          DrawLabel(Printer.Canvas, ADesign, AValues[i], Scale, Options);
+        end;
     except
       Printer.Abort;
       raise;
@@ -93,6 +108,12 @@ begin
   finally
     Printer.PrinterIndex := OldIdx;
   end;
+end;
+
+function PrintLabel(const APrinterName: string; ADesign: TLabelDesign; AValues: TLabelValues;
+  ATestFrame: Boolean): Boolean;
+begin
+  Result := PrintLabels(APrinterName, ADesign, [AValues], ATestFrame);
 end;
 
 end.
