@@ -9,7 +9,8 @@
   Two halves:
     - Layout: TLabelScale, LabelRect, ElementRect, ElementText,
       FontHeightPixels, FitTextHeight, FontLineTooTall, BarcodeModuleDots,
-      BarcodeWidthMM, and the designer's resize handles
+      BarcodeWidthMM, ElementContentRect, ElementTransform, and the
+      designer's resize handles
       (HandleRect, HandleAt). Plain arithmetic, checked by the console tests.
     - Painting: DrawLabel, FitElementFont, and for the designer
       DrawSelection, MeasureLabelText and LabelFontNames. GDI calls.
@@ -24,7 +25,10 @@
 
   A barcode's bars are whole dots of the printer (BarcodeModuleDots): as
   wide as fit in its box, never stretched, never cut. The screen shows them
-  as the PC's tag printer will print them (TLabelScale.BarDpi). }
+  as the PC's tag printer will print them (TLabelScale.BarDpi).
+
+  A turned element is drawn upright and turned into its box by a quarter-turn
+  world transform (ElementTransform), so the rules above hold turned too. }
 
 interface
 
@@ -126,6 +130,15 @@ function FitTextHeight(AHeightPx, AMinHeightPx, ABoxWidthPx: Integer;
   takes the whole label. }
 function FontLineTooTall(ALineHeight, AInternalLeading: Integer): Boolean;
 
+{ Where an element's text or bars are drawn, its box on the surface being
+  ABox. Upright: ABox itself, and the identity transform. Turned: a box at
+  (0, 0), as long as the box is along the text (ABox's height, when turned
+  sideways) and as wide as it is across, which ElementTransform turns into
+  ABox. A quarter turn and whole-pixel offsets: every pixel lands on one
+  pixel, so a barcode's bars keep their exact dots. }
+function ElementContentRect(const ABox: TRect; ARotation: TLabelRotation): TRect;
+function ElementTransform(const ABox: TRect; ARotation: TLabelRotation): TXForm;
+
 type
   { The designer's resize handles on the selected element: four corners,
     then the middle of each side. }
@@ -177,8 +190,9 @@ procedure MeasureLabelText(const AFontName: string; const AFontSize: Double; ABo
   const AText: string; out AWidthMM, AHeightMM: Double);
 
 { Sets ACanvas's font to AElement's, at the height AText fits the element's
-  box (FitTextHeight, from its own size down to LabelShrinkMinFontSize), and
-  returns that height in pixels. ACut: too long even then. }
+  box along the text (FitTextHeight, from its own size down to
+  LabelShrinkMinFontSize), and returns that height in pixels. ACut: too
+  long even then. }
 function FitElementFont(ACanvas: TCanvas; AElement: TLabelElement; const AText: string;
   const AScale: TLabelScale; out ACut: Boolean): Integer;
 
@@ -359,6 +373,50 @@ begin
   Result := (LetterHeight <= 0) or (ALineHeight > LabelMaxLineToLetterRatio * LetterHeight);
 end;
 
+function ElementContentRect(const ABox: TRect; ARotation: TLabelRotation): TRect;
+begin
+  case ARotation of
+    lr0:   Result := ABox;
+    lr180: Result := Rect(0, 0, ABox.Width, ABox.Height);
+  else
+    Result := Rect(0, 0, ABox.Height, ABox.Width);   // sideways
+  end;
+end;
+
+// GDI maps (x, y) to (eM11 x + eM21 y + eDx, eM12 x + eM22 y + eDy).
+function ElementTransform(const ABox: TRect; ARotation: TLabelRotation): TXForm;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  case ARotation of
+    lr0:   // as it is
+      begin
+        Result.eM11 := 1;
+        Result.eM22 := 1;
+      end;
+    lr90:  // the text's start at the box's top, reading down: (x, y) -> (Right - y, Top + x)
+      begin
+        Result.eM12 := 1;
+        Result.eM21 := -1;
+        Result.eDx := ABox.Right;
+        Result.eDy := ABox.Top;
+      end;
+    lr180: // upside down: (x, y) -> (Right - x, Bottom - y)
+      begin
+        Result.eM11 := -1;
+        Result.eM22 := -1;
+        Result.eDx := ABox.Right;
+        Result.eDy := ABox.Bottom;
+      end;
+    lr270: // the text's start at the box's bottom, reading up: (x, y) -> (Left + y, Bottom - x)
+      begin
+        Result.eM12 := -1;
+        Result.eM21 := 1;
+        Result.eDx := ABox.Left;
+        Result.eDy := ABox.Bottom;
+      end;
+  end;
+end;
+
 function HandleRect(const AScale: TLabelScale; AElement: TLabelElement;
   AHandle: TLabelHandle; ASizePx: Integer): TRect;
 var
@@ -429,7 +487,7 @@ begin
   Result := FitTextHeight(
     FontHeightPixels(AScale, AElement.FontSize),
     FontHeightPixels(AScale, Min(LabelShrinkMinFontSize, AElement.FontSize)),
-    ElementRect(AScale, AElement).Width,
+    ElementContentRect(ElementRect(AScale, AElement), AElement.Rotation).Width,
     function(AHeight: Integer): Integer
     begin
       Canvas.Font.Height := -AHeight;
@@ -439,14 +497,15 @@ begin
   ACanvas.Font.Height := -Result;
 end;
 
+// AText in ARect, where the element's content goes (ElementContentRect).
 procedure DrawElementText(ACanvas: TCanvas; AElement: TLabelElement; const AText: string;
-  const AScale: TLabelScale; AColor: TColor);
+  const ARect: TRect; const AScale: TLabelScale; AColor: TColor);
 var
   R: TRect;
   Cut: Boolean;
   Flags: Cardinal;
 begin
-  R := ElementRect(AScale, AElement);
+  R := ARect;
   FitElementFont(ACanvas, AElement, AText, AScale, Cut);
   ACanvas.Font.Color := AColor;
   ACanvas.Brush.Style := bsClear;
@@ -458,15 +517,16 @@ begin
   DrawText(ACanvas.Handle, PChar(AText), Length(AText), R, Flags);
 end;
 
-{ AValue's barcode, centred in the element's box with its quiet zones inside
-  the box, as tall as the box. Each module is BarcodeModuleDots dots of
+{ AValue's barcode in ARect, where the element's content goes
+  (ElementContentRect): centred along it with its quiet zones inside, as
+  tall as it is across. Each module is BarcodeModuleDots dots of
   AScale.BarDpi: on a printer, whole dots of its own; on screen, those dots
   at the screen's scale, each bar at least a pixel so none vanishes when
   zoomed out.
   A value Code 128 can't hold, or a box too narrow, prints nothing: a broken
   barcode is worse than none. With AHints the designer says why instead. }
 procedure DrawElementBarcode(ACanvas: TCanvas; AElement: TLabelElement; const AValue: string;
-  const AScale: TLabelScale; AHints: Boolean);
+  const ARect: TRect; const AScale: TLabelScale; AHints: Boolean);
 var
   Modules: TBarcodeModules;
   Dots, First, Last, X0, BarLeft, BarRight: Integer;
@@ -477,21 +537,21 @@ begin
     begin
       if AHints then
         DrawElementText(ACanvas, AElement, Format('Can''t make a barcode of "%s"', [AValue]),
-                        AScale, clRed);
+                        ARect, AScale, clRed);
       exit;
     end;
-  Dots := BarcodeModuleDots(AElement.WidthMM, AScale.BarDpi, Length(Modules));
+  Dots := BarcodeModuleDots(AElement.AlongMM, AScale.BarDpi, Length(Modules));
   if Dots = 0 then
     begin
       if AHints then
         DrawElementText(ACanvas, AElement, 'Barcode doesn''t fit: make the box wider',
-                        AScale, clRed);
+                        ARect, AScale, clRed);
       exit;
     end;
 
-  R := ElementRect(AScale, AElement);
+  R := ARect;
   BarsMM := Length(Modules) * Dots * MMPerInch / AScale.BarDpi;
-  X0 := AScale.ToX(AElement.LeftMM + (AElement.WidthMM - BarsMM) / 2);
+  X0 := R.Left + Round((AElement.AlongMM - BarsMM) / 2 * AScale.PixelsPerMM);
   // Exactly Dots on the printer, where BarDpi is its own dots per inch.
   ModulePx := Dots * AScale.Dpi * AScale.Zoom / AScale.BarDpi;
   ACanvas.Brush.Style := bsSolid;
@@ -511,6 +571,51 @@ begin
         ACanvas.FillRect(Rect(BarLeft, R.Top, BarRight, R.Bottom));
         First := Last + 1;
       end;
+end;
+
+{ One element with its item value. Upright, it is drawn straight into its
+  box. Turned, its content is drawn upright in ElementContentRect while the
+  world transform (advanced graphics mode, set for this element only) turns
+  it into the box; so text, its shrinking and "...", and barcodes all work
+  the same turned or not. }
+procedure DrawElement(ACanvas: TCanvas; AElement: TLabelElement; AValues: TLabelValues;
+  const AScale: TLabelScale; AOptions: TLabelDrawOptions);
+var
+  Box, R: TRect;
+  Text: string;
+  Turned: Boolean;
+  XForm: TXForm;
+  DC: HDC;
+begin
+  Text := ElementText(AElement, AValues);
+  if (Text = '') and not ((ldoHints in AOptions) and (AElement.Kind in [lekField, lekBarcode])) then
+    exit;   // nothing on the tag
+
+  Box := ElementRect(AScale, AElement);
+  R := ElementContentRect(Box, AElement.Rotation);
+  DC := ACanvas.Handle;
+  Turned := AElement.Rotation <> lr0;
+  if Turned then
+    begin
+      XForm := ElementTransform(Box, AElement.Rotation);
+      SetGraphicsMode(DC, GM_ADVANCED);
+      SetWorldTransform(DC, XForm);
+    end;
+  try
+    if Text = '' then
+      DrawElementText(ACanvas, AElement, ElementCaption(AElement), R, AScale, clGray)
+    else if AElement.Kind = lekBarcode then
+      DrawElementBarcode(ACanvas, AElement, Text, R, AScale, ldoHints in AOptions)
+    else
+      DrawElementText(ACanvas, AElement, Text, R, AScale, clBlack);
+  finally
+    if Turned then
+      begin
+        // The plain mode can only come back once the transform is gone.
+        ModifyWorldTransform(DC, XForm, MWT_IDENTITY);
+        SetGraphicsMode(DC, GM_COMPATIBLE);
+      end;
+  end;
 end;
 
 procedure DrawElementFrame(ACanvas: TCanvas; AElement: TLabelElement; const AScale: TLabelScale);
@@ -548,7 +653,6 @@ var
   LabelR: TRect;
   SavedDC: Integer;
   E: TLabelElement;
-  Text: string;
 begin
   LabelR := LabelRect(AScale, ADesign);
   SavedDC := SaveDC(ACanvas.Handle);
@@ -561,18 +665,7 @@ begin
     IntersectClipRect(ACanvas.Handle, LabelR.Left, LabelR.Top, LabelR.Right, LabelR.Bottom);
 
     for E in ADesign.Elements do
-      begin
-        Text := ElementText(E, AValues);
-        if Text = '' then
-          begin
-            if (ldoHints in AOptions) and (E.Kind in [lekField, lekBarcode]) then
-              DrawElementText(ACanvas, E, ElementCaption(E), AScale, clGray);
-          end
-        else if E.Kind = lekBarcode then
-          DrawElementBarcode(ACanvas, E, Text, AScale, ldoHints in AOptions)
-        else
-          DrawElementText(ACanvas, E, Text, AScale, clBlack);
-      end;
+      DrawElement(ACanvas, E, AValues, AScale, AOptions);
 
     if ldoElementFrames in AOptions then
       for E in ADesign.Elements do

@@ -43,7 +43,8 @@ type
     function GetSelected: TLabelElement;
     function PlaceSelected(const ABounds: TLabelBounds): Boolean;
     procedure ApplySelectedBounds(const ABounds: TLabelBounds);
-    procedure SizeForText(const ATextWidthMM, ATextHeightMM: Double; out AWidthMM, AHeightMM: Double);
+    procedure SizeForText(const ATextWidthMM, ATextHeightMM: Double; ARotation: TLabelRotation;
+      out AWidthMM, AHeightMM: Double);
     function NewElementBounds(const ACentreXMM, ACentreYMM, ATextWidthMM, ATextHeightMM: Double): TLabelBounds;
     function CentredOnLabel(const ACentreXMM, ACentreYMM, AWidthMM, AHeightMM: Double): TLabelBounds;
     procedure SelectAdded;
@@ -108,10 +109,12 @@ type
       by less than a typed inch's rounding is fitted exactly. }
     procedure SetSelectedBounds(const ABounds: TLabelBounds);
     { Fits the selected element's box to a text of ATextWidthMM x
-      ATextHeightMM (measured in its font), by the same rule as AddField.
-      The text stays where it is on the label: the box keeps its left edge,
-      centre or right edge as the text is aligned, and its middle up and
-      down; it is kept on the label. A barcode has no text: nothing happens. }
+      ATextHeightMM (measured in its font: along the text, and a line's
+      height), by the same rule as AddField; turned sideways, the box is as
+      tall as the text is long. The text stays where it is on the label: the
+      box keeps the side the text starts from, its middle or the side it
+      ends at, as the text is aligned, and its middle across the text; it is
+      kept on the label. A barcode has no text: nothing happens. }
     procedure FitSelectedToText(const ATextWidthMM, ATextHeightMM: Double);
 
     { Changes the selected fixed text (a field has none: nothing happens).
@@ -130,6 +133,11 @@ type
     { Where the text sits across its box; the box stays. A barcode is
       always centred: nothing happens. }
     procedure SetSelectedAlign(AAlign: TLabelTextAlign);
+    { Turns the selected element (a barcode too). A quarter turn more or
+      less turns its box with it, around the box's middle: width and height
+      swap, but no more than the label (a box longer than the label is high
+      gets shorter), and the box stays on the label. }
+    procedure SetSelectedRotation(ARotation: TLabelRotation);
 
     { Removes the selected element; nothing is selected afterwards. }
     procedure DeleteSelected;
@@ -178,6 +186,22 @@ end;
 function RoundUpToTenth(const AMM: Double): Double;
 begin
   Result := Ceil(AMM * 10 - 1E-6) / 10;
+end;
+
+type
+  // Which part of a side stays put when its length changes.
+  TSideKeep = (skStart, skMiddle, skEnd);
+
+// Where a side that starts at AStartMM and is AOldMM long starts when it
+// becomes ANewMM long, keeping its start, middle or end where it is.
+function KeepSide(const AStartMM, AOldMM, ANewMM: Double; AKeep: TSideKeep): Double;
+begin
+  case AKeep of
+    skMiddle: Result := AStartMM + (AOldMM - ANewMM) / 2;
+    skEnd:    Result := AStartMM + AOldMM - ANewMM;
+  else
+    Result := AStartMM;
+  end;
 end;
 
 // A position along one side that keeps a length on a side of ALabelMM.
@@ -361,7 +385,7 @@ function TLabelDesignEditor.NewElementBounds(const ACentreXMM, ACentreYMM,
 var
   W, H: Double;
 begin
-  SizeForText(ATextWidthMM, ATextHeightMM, W, H);
+  SizeForText(ATextWidthMM, ATextHeightMM, lr0, W, H);   // a new element is upright
   Result := CentredOnLabel(ACentreXMM, ACentreYMM, W, H);
 end;
 
@@ -407,15 +431,28 @@ begin
     Changed(True);
 end;
 
-// The box for a text: the text plus some room, rounded up to a tenth of a
-// millimetre, at least the smallest size and at most the label.
+// The box on the label for a text turned ARotation: the text plus some room,
+// rounded up to a tenth of a millimetre, at least the smallest size and at
+// most the label.
 procedure TLabelDesignEditor.SizeForText(const ATextWidthMM, ATextHeightMM: Double;
-  out AWidthMM, AHeightMM: Double);
+  ARotation: TLabelRotation; out AWidthMM, AHeightMM: Double);
+var
+  Along, Across: Double;
 begin
-  AWidthMM := Min(Max(RoundUpToTenth(ATextWidthMM + ElementPaddingXMM), LabelMinElementSizeMM),
-                  FDesign.WidthMM);
-  AHeightMM := Min(Max(RoundUpToTenth(ATextHeightMM + ElementPaddingYMM), LabelMinElementSizeMM),
-                   FDesign.HeightMM);
+  Along := Max(RoundUpToTenth(ATextWidthMM + ElementPaddingXMM), LabelMinElementSizeMM);
+  Across := Max(RoundUpToTenth(ATextHeightMM + ElementPaddingYMM), LabelMinElementSizeMM);
+  if IsSideways(ARotation) then
+    begin
+      AWidthMM := Across;
+      AHeightMM := Along;
+    end
+  else
+    begin
+      AWidthMM := Along;
+      AHeightMM := Across;
+    end;
+  AWidthMM := Min(AWidthMM, FDesign.WidthMM);
+  AHeightMM := Min(AHeightMM, FDesign.HeightMM);
 end;
 
 procedure TLabelDesignEditor.MoveSelectedTo(const ALeftMM, ATopMM: Double);
@@ -497,15 +534,35 @@ end;
 function TLabelDesignEditor.BoxAroundText(AElement: TLabelElement;
   const AWidthMM, AHeightMM: Double): TLabelBounds;
 var
+  Keep: TSideKeep;
   L, T: Double;
 begin
+  // Along the text: the side it starts from stays for left-aligned text,
+  // the middle for centred, the side it ends at for right-aligned.
   case AElement.Align of
-    ltaCenter: L := AElement.LeftMM + (AElement.WidthMM - AWidthMM) / 2;
-    ltaRight:  L := AElement.Bounds.RightMM - AWidthMM;
+    ltaCenter: Keep := skMiddle;
+    ltaRight:  Keep := skEnd;
   else
-    L := AElement.LeftMM;
+    Keep := skStart;
   end;
-  T := AElement.TopMM + (AElement.HeightMM - AHeightMM) / 2;     // the text is centred up and down
+  // Upside down the text starts at the box's right side; reading up, at its
+  // bottom.
+  if AElement.Rotation in [lr180, lr270] then
+    case Keep of
+      skStart: Keep := skEnd;
+      skEnd:   Keep := skStart;
+    end;
+  // Across the text: its middle, as the text is centred there.
+  if IsSideways(AElement.Rotation) then
+    begin
+      L := KeepSide(AElement.LeftMM, AElement.WidthMM, AWidthMM, skMiddle);
+      T := KeepSide(AElement.TopMM, AElement.HeightMM, AHeightMM, Keep);
+    end
+  else
+    begin
+      L := KeepSide(AElement.LeftMM, AElement.WidthMM, AWidthMM, Keep);
+      T := KeepSide(AElement.TopMM, AElement.HeightMM, AHeightMM, skMiddle);
+    end;
   Result := LabelBounds(KeepOnLabel(L, AWidthMM, FDesign.WidthMM),
                         KeepOnLabel(T, AHeightMM, FDesign.HeightMM), AWidthMM, AHeightMM);
 end;
@@ -518,7 +575,7 @@ begin
   E := Selected;
   if (E = nil) or (E.Kind = lekBarcode) then
     exit;
-  SizeForText(ATextWidthMM, ATextHeightMM, W, H);
+  SizeForText(ATextWidthMM, ATextHeightMM, E.Rotation, W, H);
   ApplySelectedBounds(BoxAroundText(E, W, H));
 end;
 
@@ -530,7 +587,7 @@ var
   W, H: Double;
 begin
   E := Selected;
-  SizeForText(ATextWidthMM, ATextHeightMM, W, H);
+  SizeForText(ATextWidthMM, ATextHeightMM, E.Rotation, W, H);
   if (W > E.WidthMM + SameSizeMM) or (H > E.HeightMM + SameSizeMM) then
     PlaceSelected(BoxAroundText(E, Max(W, E.WidthMM), Max(H, E.HeightMM)));
 end;
@@ -591,6 +648,26 @@ begin
   if (E = nil) or (E.Kind = lekBarcode) or (E.Align = AAlign) then
     exit;
   E.Align := AAlign;
+  Changed(True);
+end;
+
+procedure TLabelDesignEditor.SetSelectedRotation(ARotation: TLabelRotation);
+var
+  E: TLabelElement;
+  W, H: Double;
+begin
+  E := Selected;
+  if (E = nil) or (E.Rotation = ARotation) then
+    exit;
+  if IsSideways(ARotation) <> IsSideways(E.Rotation) then
+    begin
+      W := Min(E.HeightMM, FDesign.WidthMM);
+      H := Min(E.WidthMM, FDesign.HeightMM);
+      PlaceSelected(LabelBounds(KeepOnLabel(E.LeftMM + (E.WidthMM - W) / 2, W, FDesign.WidthMM),
+                                KeepOnLabel(E.TopMM + (E.HeightMM - H) / 2, H, FDesign.HeightMM),
+                                W, H));
+    end;
+  E.Rotation := ARotation;
   Changed(True);
 end;
 

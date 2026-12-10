@@ -285,7 +285,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       object lblSelected: TLabel
         Left = 12
         Top = 24
-        Width = 228
+        Width = 140
         Height = 20
         AutoSize = False
         Caption = 'Nothing selected'
@@ -360,6 +360,13 @@ object frmLabelDesigner: TfrmLabelDesigner
         Height = 20
         Caption = 'in'
       end
+      object lblTurn: TLabel
+        Left = 12
+        Top = 224
+        Width = 33
+        Height = 20
+        Caption = 'Turn:'
+      end
       object edElemText: TEdit
         Left = 80
         Top = 50
@@ -411,14 +418,29 @@ object frmLabelDesigner: TfrmLabelDesigner
         OnExit = edElementExit
         OnKeyPress = PropertyKeyPress
       end
+      object cbTurn: TComboBox
+        Left = 80
+        Top = 220
+        Width = 160
+        Height = 28
+        Style = csDropDownList
+        Enabled = False
+        TabOrder = 5
+        OnSelect = cbTurnSelect
+        Items.Strings = (
+          '0'#176' (upright)'
+          '90'#176' (reads down)'
+          '180'#176' (upside down)'
+          '270'#176' (reads up)')
+      end
       object btnRemove: TButton
-        Left = 12
-        Top = 222
-        Width = 90
+        Left = 160
+        Top = 18
+        Width = 80
         Height = 30
         Caption = 'Remove'
         Enabled = False
-        TabOrder = 5
+        TabOrder = 6
         OnClick = btnRemoveClick
       end
     end

@@ -48,6 +48,9 @@ type
   // read it), drawn by uLabelRender; its font is not used.
   TLabelElementKind = (lekField, lekText, lekBarcode);
   TLabelTextAlign = (ltaLeft, ltaCenter, ltaRight);
+  // How an element is turned on the label, clockwise: lr90 reads downwards,
+  // lr180 upside down (the back wing of a fold-over tag), lr270 upwards.
+  TLabelRotation = (lr0, lr90, lr180, lr270);
 
   { A box on the label, in millimetres from its top-left corner. }
   TLabelBounds = record
@@ -65,7 +68,10 @@ type
 
   { One thing printed on the label, in a box: an item field, fixed text, or
     the item's barcode. A text is one line, centred vertically in the box.
-    Too long for the box, it is drawn smaller, then cut (uLabelRender). }
+    Too long for the box, it is drawn smaller, then cut (uLabelRender).
+    The box is where the element is on the label, as seen there. A turned
+    element is drawn turned inside it: turned sideways, its text runs along
+    the box's height (AlongMM / AcrossMM). }
   TLabelElement = class
   private
     FKind: TLabelElementKind;
@@ -79,6 +85,7 @@ type
     FFontSize: Double;
     FBold: Boolean;
     FAlign: TLabelTextAlign;
+    FRotation: TLabelRotation;
     function GetBounds: TLabelBounds;
     procedure SetBounds(const AValue: TLabelBounds);
   public
@@ -96,6 +103,11 @@ type
     property FontSize: Double read FFontSize write FFontSize; // points
     property Bold: Boolean read FBold write FBold;
     property Align: TLabelTextAlign read FAlign write FAlign;
+    property Rotation: TLabelRotation read FRotation write FRotation;
+    { The box as the text or the bars see it: its length along them (the
+      width, or the height when turned sideways), and across them. }
+    function AlongMM: Double;
+    function AcrossMM: Double;
   end;
 
   TLabelDesign = class
@@ -132,6 +144,13 @@ type
 
 function LabelBounds(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelBounds;
 
+{ True for a quarter turn (90 or 270 degrees): the element's text runs up or
+  down the label. }
+function IsSideways(ARotation: TLabelRotation): Boolean;
+
+{ 0, 90, 180 or 270. }
+function RotationDegrees(ARotation: TLabelRotation): Integer;
+
 { A starting design for a barbell tag: price and item number on the left
   wing, karat and weight on the right one. The caller frees the result. }
 function CreateSampleLabelDesign: TLabelDesign;
@@ -152,6 +171,7 @@ uses
 const
   KindNames: array[TLabelElementKind] of string = ('field', 'text', 'barcode');
   AlignNames: array[TLabelTextAlign] of string = ('left', 'center', 'right');
+  Degrees: array[TLabelRotation] of Integer = (0, 90, 180, 270);
 
 { TLabelBounds }
 
@@ -161,6 +181,16 @@ begin
   Result.TopMM := ATopMM;
   Result.WidthMM := AWidthMM;
   Result.HeightMM := AHeightMM;
+end;
+
+function IsSideways(ARotation: TLabelRotation): Boolean;
+begin
+  Result := ARotation in [lr90, lr270];
+end;
+
+function RotationDegrees(ARotation: TLabelRotation): Integer;
+begin
+  Result := Degrees[ARotation];
 end;
 
 function TLabelBounds.RightMM: Double;
@@ -197,6 +227,23 @@ begin
   FFontSize := Source.FFontSize;
   FBold := Source.FBold;
   FAlign := Source.FAlign;
+  FRotation := Source.FRotation;
+end;
+
+function TLabelElement.AlongMM: Double;
+begin
+  if IsSideways(FRotation) then
+    Result := FHeightMM
+  else
+    Result := FWidthMM;
+end;
+
+function TLabelElement.AcrossMM: Double;
+begin
+  if IsSideways(FRotation) then
+    Result := FWidthMM
+  else
+    Result := FHeightMM;
 end;
 
 function TLabelElement.GetBounds: TLabelBounds;
@@ -335,6 +382,7 @@ begin
         Item.AddPair('sizePt', MMNumber(E.FontSize));
         Item.AddPair('bold', TJSONBool.Create(E.Bold));
         Item.AddPair('align', AlignNames[E.Align]);
+        Item.AddPair('rotation', TJSONNumber.Create(Degrees[E.Rotation]));
       end;
     Result := Root.ToJSON;
   finally
@@ -378,6 +426,20 @@ begin
   Result := False;
 end;
 
+// Only quarter turns are possible; anything else is refused (a wrong turn
+// would put the element somewhere else on the label).
+function RotationFromDegrees(const ADegrees: Double): TLabelRotation;
+var
+  R: TLabelRotation;
+begin
+  for R := Low(TLabelRotation) to High(TLabelRotation) do
+    if SameValue(ADegrees, Degrees[R]) then
+      exit(R);
+  Fail(Format('an element is turned %g degrees; only 0, 90, 180 and 270 are possible.',
+              [ADegrees]));
+  Result := lr0;   // not reached
+end;
+
 // An unknown alignment is not worth refusing a design for: left.
 function AlignFromName(const AName: string): TLabelTextAlign;
 var
@@ -411,6 +473,7 @@ begin
     Result.FontSize := ReadNumber(AObj, 'sizePt', DefaultLabelFontSize);
     Result.Bold := ReadBool(AObj, 'bold', False);
     Result.Align := AlignFromName(ReadText(AObj, 'align', AlignNames[ltaLeft]));
+    Result.Rotation := RotationFromDegrees(ReadNumber(AObj, 'rotation', 0));
 
     if (Result.WidthMM <= 0) or (Result.HeightMM <= 0) then
       Fail('an element has no width or height.');

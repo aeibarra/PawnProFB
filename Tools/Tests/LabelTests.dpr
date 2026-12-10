@@ -6,9 +6,9 @@
   editor (uLabelUnits, uLabelRuler, uLabelEditor: label setup, then placing,
   selecting, moving, resizing and removing elements, fonts, alignment and
   fixed text), text too long for its box, the printer's page and fit
-  warnings (uLabelPage), and barcodes (uLabelBarcode: Code 128, checked
-  against reportlab's tables; bars in whole printer dots). Run after any
-  change to the uLabel* units:
+  warnings (uLabelPage), barcodes (uLabelBarcode: Code 128, checked
+  against reportlab's tables; bars in whole printer dots), and turned
+  elements (2f). Run after any change to the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
 
@@ -2157,6 +2157,361 @@ begin
   end;
 end;
 
+{ ---- 2f: turned elements ---- }
+
+procedure RotationSaved;
+var
+  A, B: TLabelDesign;
+  Json: string;
+  R: TLabelRotation;
+
+  procedure Refused(const AJson, AName: string);
+  var
+    Raised: Boolean;
+  begin
+    Raised := False;
+    try
+      B.LoadFromJSON(AJson);
+    except
+      on ELabelDesignError do
+        Raised := True;
+    end;
+    Check(Raised, AName + ': refused');
+  end;
+
+begin
+  A := TLabelDesign.Create;
+  B := TLabelDesign.Create;
+  try
+    for R := Low(TLabelRotation) to High(TLabelRotation) do
+      A.AddText('Hi', 1, 1, 5, 5).Rotation := R;
+    A.AddBarcode(10, 1, 5, 11).Rotation := lr90;
+    Json := A.ToJSON;
+    Check(Pos('"rotation":270', Json) > 0, 'saved in degrees');
+    B.LoadFromJSON(Json);
+    for R := Low(TLabelRotation) to High(TLabelRotation) do
+      Check(B.Elements[Ord(R)].Rotation = R, Format('turned %d: read back', [RotationDegrees(R)]));
+    Check(B.Elements[4].Rotation = lr90, 'a turned barcode: read back');
+    CheckText(B.ToJSON, Json, 'save, load, save: the same');
+
+    B.LoadFromJSON('{"format":1,"widthMM":50,"heightMM":20,"elements":' +
+                   '[{"kind":"text","text":"a","widthMM":5,"heightMM":5}]}');
+    Check(B.Elements[0].Rotation = lr0, 'no rotation saved (older designs): upright');
+    Refused('{"format":1,"widthMM":50,"heightMM":20,"elements":' +
+            '[{"kind":"text","text":"a","widthMM":5,"heightMM":5,"rotation":45}]}', '45 degrees');
+    Refused('{"format":1,"widthMM":50,"heightMM":20,"elements":' +
+            '[{"kind":"text","text":"a","widthMM":5,"heightMM":5,"rotation":360}]}', '360 degrees');
+
+    Check(not IsSideways(lr0) and IsSideways(lr90) and not IsSideways(lr180) and IsSideways(lr270),
+          'sideways: 90 and 270');
+    B.Elements[0].Bounds := LabelBounds(0, 0, 4, 9);
+    B.Elements[0].Rotation := lr0;
+    Check(SameValue(B.Elements[0].AlongMM, 4) and SameValue(B.Elements[0].AcrossMM, 9), 'upright: along the width');
+    B.Elements[0].Rotation := lr270;
+    Check(SameValue(B.Elements[0].AlongMM, 9) and SameValue(B.Elements[0].AcrossMM, 4), 'sideways: along the height');
+  finally
+    B.Free;
+    A.Free;
+  end;
+end;
+
+function ApplyXForm(const AX: TXForm; const AP: TPoint): TPoint;
+begin
+  Result := Point(Round(AX.eM11 * AP.X + AX.eM21 * AP.Y + AX.eDx),
+                  Round(AX.eM12 * AP.X + AX.eM22 * AP.Y + AX.eDy));
+end;
+
+// Where the content's corners land on the box, turn by turn.
+procedure RotationTransform;
+var
+  Box, C: TRect;
+  X: TXForm;
+
+  procedure Lands(const AContent, AExpected: TPoint; const AName: string);
+  var
+    P: TPoint;
+  begin
+    P := ApplyXForm(X, AContent);
+    Check((P.X = AExpected.X) and (P.Y = AExpected.Y),
+          Format('%s: (%d, %d) lands at (%d, %d), expected (%d, %d)',
+                 [AName, AContent.X, AContent.Y, P.X, P.Y, AExpected.X, AExpected.Y]));
+  end;
+
+begin
+  Box := Rect(100, 50, 130, 250);           // 30 wide, 200 tall
+
+  C := ElementContentRect(Box, lr0);
+  Check(C = Box, 'upright: the box itself');
+  X := ElementTransform(Box, lr0);
+  Lands(Point(117, 60), Point(117, 60), 'upright');
+
+  C := ElementContentRect(Box, lr90);
+  Check(C = Rect(0, 0, 200, 30), 'turned 90: as long as the box is tall');
+  X := ElementTransform(Box, lr90);
+  Lands(Point(0, 0), Point(130, 50), '90: the text''s start, at the top right');
+  Lands(Point(200, 0), Point(130, 250), '90: its end, at the bottom right');
+  Lands(Point(0, 30), Point(100, 50), '90: the foot of its start, at the top left');
+  Lands(Point(200, 30), Point(100, 250), '90: the far corner');
+
+  C := ElementContentRect(Box, lr180);
+  Check(C = Rect(0, 0, 30, 200), 'upside down: the box''s size');
+  X := ElementTransform(Box, lr180);
+  Lands(Point(0, 0), Point(130, 250), '180: the start at the bottom right');
+  Lands(Point(30, 200), Point(100, 50), '180: the far corner at the top left');
+
+  C := ElementContentRect(Box, lr270);
+  Check(C = Rect(0, 0, 200, 30), 'turned 270: as long as the box is tall');
+  X := ElementTransform(Box, lr270);
+  Lands(Point(0, 0), Point(100, 250), '270: the start at the bottom left');
+  Lands(Point(200, 0), Point(100, 50), '270: its end at the top left');
+  Lands(Point(200, 30), Point(130, 50), '270: the far corner');
+end;
+
+// Turned barcodes keep their exact dots; turned text stays in its box and
+// is sized along it; an upright element drawn after a turned one is as
+// before.
+procedure RotationDrawing;
+const
+  Reference = '2112321222132212314112121141312331112';   // '062086', reportlab
+var
+  Bmp: TBitmap;
+  D: TLabelDesign;
+  Values: TLabelValues;
+  S: TLabelScale;
+  LabelR: TRect;
+
+  // Black and white runs along a line, from its first black pixel to its last.
+  function Runs(AX, AY, ADX, ADY, ACount: Integer; out AFirst, ALast: Integer): string;
+  var
+    i, Run: Integer;
+    Black: Boolean;
+
+    function IsBlack(AIndex: Integer): Boolean;
+    begin
+      Result := Bmp.Canvas.Pixels[AX + AIndex * ADX, AY + AIndex * ADY] = clBlack;
+    end;
+
+  begin
+    AFirst := -1;
+    ALast := -1;
+    for i := 0 to ACount - 1 do
+      if IsBlack(i) then
+        begin
+          if AFirst < 0 then
+            AFirst := i;
+          ALast := i;
+        end;
+    Result := '';
+    i := AFirst;
+    while (i >= 0) and (i <= ALast) do
+      begin
+        Black := IsBlack(i);
+        Run := 0;
+        while (i + Run <= ALast) and (IsBlack(i + Run) = Black) do
+          Inc(Run);
+        Result := Result + IntToStr(Run) + ' ';
+        Inc(i, Run);
+      end;
+    Result := Trim(Result);
+  end;
+
+  function Scaled(const AWidths: string; ADots: Integer): string;
+  var
+    C: Char;
+  begin
+    Result := '';
+    for C in AWidths do
+      Result := Result + IntToStr((Ord(C) - Ord('0')) * ADots) + ' ';
+    Result := Trim(Result);
+  end;
+
+  function Reversed(const AText: string): string;
+  var
+    i: Integer;
+  begin
+    Result := '';
+    for i := Length(AText) downto 1 do
+      Result := Result + AText[i];
+  end;
+
+  procedure Redraw;
+  begin
+    Bmp.Canvas.Brush.Color := clFuchsia;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    DrawLabel(Bmp.Canvas, D, Values, S, []);
+  end;
+
+  function InkOutside(const ABox: TRect): Integer;
+  var
+    X, Y: Integer;
+  begin
+    Result := 0;
+    for Y := LabelR.Top to LabelR.Bottom - 1 do
+      for X := LabelR.Left to LabelR.Right - 1 do
+        if not ABox.Contains(Point(X, Y)) and (Bmp.Canvas.Pixels[X, Y] <> clWhite) then
+          Inc(Result);
+  end;
+
+  function InkInside(const ABox: TRect): Integer;
+  var
+    X, Y: Integer;
+  begin
+    Result := 0;
+    for Y := ABox.Top to ABox.Bottom - 1 do
+      for X := ABox.Left to ABox.Right - 1 do
+        if Bmp.Canvas.Pixels[X, Y] <> clWhite then
+          Inc(Result);
+  end;
+
+var
+  E, Upright: TLabelElement;
+  R, UR: TRect;
+  First, Last, Mid, HUpright, HTurned: Integer;
+  Cut: Boolean;
+  Rot: TLabelRotation;
+begin
+  Bmp := TBitmap.Create;
+  D := TLabelDesign.Create;
+  Values := CreateSampleLabelValues;         // item number 062086
+  try
+    Bmp.PixelFormat := pf24bit;
+    D.WidthMM := 40;
+    D.HeightMM := 30;
+    S := LabelScale(203, 1, Point(10, 10));
+    LabelR := LabelRect(S, D);
+    Bmp.SetSize(LabelR.Right + 10, LabelR.Bottom + 10);
+    E := D.AddBarcode(2, 2, 6, 26);           // tall and narrow: 26 mm along when sideways
+    Upright := D.AddBarcode(10, 22, 28, 6);   // and an upright one after it
+    R := ElementRect(S, E);
+    UR := ElementRect(S, Upright);
+    Mid := (R.Left + R.Right) div 2;
+
+    E.Rotation := lr90;
+    Redraw;
+    CheckText(Runs(Mid, R.Top, 0, 1, R.Height, First, Last), Scaled(Reference, 2),
+              '90: every bar exactly 2 dots, read from the top down');
+    Check(First >= 20, '90: quiet zone at the top, inside the box');
+    Check(R.Height - 1 - Last >= 20, '90: quiet zone at the bottom, inside the box');
+    CheckInt(Bmp.Canvas.Pixels[R.Left, R.Top + First], clBlack, '90: a bar reaches the box''s left side');
+    CheckInt(Bmp.Canvas.Pixels[R.Right - 1, R.Top + First], clBlack, '90: and its right side');
+    CheckInt(Bmp.Canvas.Pixels[R.Left - 1, R.Top + First], clWhite, '90: nothing left of the box');
+    CheckInt(Bmp.Canvas.Pixels[R.Right, R.Top + First], clWhite, '90: nothing right of the box');
+    CheckText(Runs(UR.Left, (UR.Top + UR.Bottom) div 2, 1, 0, UR.Width, First, Last),
+              Scaled(Reference, 2), 'an upright barcode drawn after a turned one: as before');
+
+    E.Rotation := lr270;
+    Redraw;
+    CheckText(Runs(Mid, R.Top, 0, 1, R.Height, First, Last), Scaled(Reversed(Reference), 2),
+              '270: the same bars, read from the bottom up');
+
+    E.Rotation := lr180;
+    E.Bounds := LabelBounds(2, 2, 26, 6);
+    R := ElementRect(S, E);
+    Redraw;
+    CheckText(Runs(R.Left, (R.Top + R.Bottom) div 2, 1, 0, R.Width, First, Last),
+              Scaled(Reversed(Reference), 2), '180: the same bars, right to left');
+
+    // A text turned sideways in a tall, narrow box: inside the box, and
+    // only as small as its length along the box needs.
+    D.Elements.Clear;
+    E := D.AddText('Thank you', 5, 2, 4, 25);
+    R := ElementRect(S, E);
+    HUpright := FitElementFont(Bmp.Canvas, E, E.Text, S, Cut);
+    Check(Cut or (HUpright < FontHeightPixels(S, E.FontSize)), 'upright in 4 mm: it has to shrink');
+    E.Rotation := lr90;
+    HTurned := FitElementFont(Bmp.Canvas, E, E.Text, S, Cut);
+    CheckInt(HTurned, FontHeightPixels(S, E.FontSize), 'turned, 25 mm along: its own size');
+    Check(not Cut, 'turned: not cut');
+    for Rot in [lr90, lr180, lr270] do
+      begin
+        E.Rotation := Rot;
+        Redraw;
+        Check(InkInside(R) > 0, Format('text turned %d: drawn', [RotationDegrees(E.Rotation)]));
+        CheckInt(InkOutside(R), 0, Format('text turned %d: nothing outside its box',
+                                          [RotationDegrees(E.Rotation)]));
+      end;
+  finally
+    Values.Free;
+    D.Free;
+    Bmp.Free;
+  end;
+end;
+
+procedure EditorRotation;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E: TLabelElement;
+
+  procedure CheckBox(const ALeft, ATop, AWidth, AHeight: Double; const AName: string);
+  begin
+    Check(SameValue(E.LeftMM, ALeft, 1E-9) and SameValue(E.TopMM, ATop, 1E-9) and
+          SameValue(E.WidthMM, AWidth, 1E-9) and SameValue(E.HeightMM, AHeight, 1E-9),
+          Format('%s: got %g, %g, %g x %g; expected %g, %g, %g x %g',
+                 [AName, E.LeftMM, E.TopMM, E.WidthMM, E.HeightMM, ALeft, ATop, AWidth, AHeight]));
+  end;
+
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Ed.Open(TLabelDesign.Create, 1);                 // 55.88 x 12.7
+    E := Ed.AddText('Hello', 20, 6, 10, 3.2);        // box 11 x 3.6
+    CheckBox(14.5, 4.2, 11, 3.6, 'upright text');
+
+    Counter.Count := 0;
+    Ed.SetSelectedRotation(lr90);
+    Check(E.Rotation = lr90, 'turned 90');
+    CheckInt(Counter.Count, 1, 'turning: one event');
+    CheckBox(18.2, 0.5, 3.6, 11, 'a quarter turn turns the box around its middle');
+    Ed.SetSelectedRotation(lr90);
+    CheckInt(Counter.Count, 1, 'the same turn: nothing happens');
+    Ed.SetSelectedRotation(lr270);
+    CheckBox(18.2, 0.5, 3.6, 11, '90 to 270: still sideways, the same box');
+    CheckInt(Counter.Count, 2, 'but turned: an event');
+    Ed.SetSelectedRotation(lr0);
+    CheckBox(14.5, 4.2, 11, 3.6, 'and back upright: the box it had');
+
+    // Fit and grow along the text, keeping the side it starts from.
+    Ed.SetSelectedRotation(lr90);
+    Ed.FitSelectedToText(5, 3.2);                    // along 6, across 3.6
+    CheckBox(18.2, 0.5, 3.6, 6, '90, left-aligned: fits, its top (the text''s start) stays');
+    Ed.SetSelectedText('Hello there', 10, 3.2);      // grows to 11 along
+    CheckBox(18.2, 0.5, 3.6, 11, '90: a longer text grows the box downwards');
+    Ed.SetSelectedRotation(lr270);
+    Ed.FitSelectedToText(5, 3.2);
+    CheckBox(18.2, 5.5, 3.6, 6, '270, left-aligned: its bottom (the text''s start) stays');
+    Ed.SetSelectedRotation(lr0);                     // 6 x 3.6 around the middle
+    Ed.SetSelectedBounds(LabelBounds(14.5, 4.2, 11, 3.6));
+    Ed.SetSelectedRotation(lr180);
+    Ed.FitSelectedToText(5, 3.2);
+    CheckBox(19.5, 4.2, 6, 3.6, '180, left-aligned: its right side (the text''s start) stays');
+    Ed.SetSelectedAlign(ltaRight);
+    Ed.SetSelectedBounds(LabelBounds(14.5, 4.2, 11, 3.6));
+    Ed.FitSelectedToText(5, 3.2);
+    CheckBox(14.5, 4.2, 6, 3.6, '180, right-aligned: its left side (the text''s end) stays');
+
+    // A box longer than the label is high is made shorter when turned.
+    E := Ed.AddText('A long line of text', 28, 6, 39, 3.2);   // 40 x 3.6
+    CheckBox(8, 4.2, 40, 3.6, 'a long upright text');
+    Ed.SetSelectedRotation(lr90);
+    CheckBox(26.2, 0, 3.6, 12.7, 'turned: as tall as the label, and on it');
+
+    // Barcodes turn too.
+    E := Ed.AddBarcode(40, 6, 22.1, 5);
+    Counter.Count := 0;
+    Ed.SetSelectedRotation(lr270);
+    Check(E.Rotation = lr270, 'a barcode turns');
+    CheckInt(Counter.Count, 1, 'a barcode turning: one event');
+    CheckNum(E.WidthMM, 5, 'its box turns: as wide as it was tall');
+    CheckNum(E.HeightMM, 12.7, 'and no taller than the label');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -2203,6 +2558,10 @@ begin
     BarcodeDrawing;
     BarcodeHints;
     BarcodeDesign;
+    RotationSaved;
+    RotationTransform;
+    RotationDrawing;
+    EditorRotation;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do

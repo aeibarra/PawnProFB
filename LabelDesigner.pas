@@ -78,6 +78,8 @@ type
     lblElemHeight: TLabel;
     edElemHeight: TEdit;
     lblElemHeightUnit: TLabel;
+    lblTurn: TLabel;
+    cbTurn: TComboBox;
     btnRemove: TButton;
     gbItem: TGroupBox;
     lblItem: TLabel;
@@ -124,6 +126,7 @@ type
     procedure cbUnitsChange(Sender: TObject);
     procedure lbFieldsDblClick(Sender: TObject);
     procedure btnRemoveClick(Sender: TObject);
+    procedure cbTurnSelect(Sender: TObject);
     procedure btnShowItemClick(Sender: TObject);
     procedure edItemKeyPress(Sender: TObject; var Key: Char);
     procedure cbZoomChange(Sender: TObject);
@@ -960,7 +963,7 @@ begin
   Has := Elem <> nil;
   HasFont := Has and (Elem.Kind <> lekBarcode);
   for Control in TArray<TControl>.Create(edElemLeft, edElemTop, edElemWidth, edElemHeight,
-                                         btnRemove) do
+                                         cbTurn, btnRemove) do
     Control.Enabled := Has;
   for Control in TArray<TControl>.Create(cbFont, cbSize, btnBold, btnAlignLeft, btnAlignCenter,
                                          btnAlignRight) do
@@ -975,10 +978,12 @@ begin
       cbSize.Text := '';
       btnBold.Down := False;
       btnAlignLeft.Down := True;
+      cbTurn.ItemIndex := -1;
       exit;
     end;
 
   lblSelected.Caption := ElementCaption(Elem);
+  cbTurn.ItemIndex := Ord(Elem.Rotation);
   if Elem.Kind = lekText then
     edElemText.Text := Elem.Text
   else
@@ -1075,6 +1080,14 @@ end;
 procedure TfrmLabelDesigner.btnRemoveClick(Sender: TObject);
 begin
   FEditor.DeleteSelected;
+end;
+
+// The Turn list's entries are the rotations in order: 0, 90, 180, 270.
+procedure TfrmLabelDesigner.cbTurnSelect(Sender: TObject);
+begin
+  if (cbTurn.ItemIndex >= 0) and ApplyPendingEdits then
+    FEditor.SetSelectedRotation(TLabelRotation(cbTurn.ItemIndex));
+  ShowSelection;
 end;
 
 function TfrmLabelDesigner.HitToleranceMM(const AScale: TLabelScale): Double;

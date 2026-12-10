@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f (rotation) next.
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones next (to start 2026-12-10).
 
 ## Goal
 
@@ -24,7 +24,7 @@ Today the stores design and print their tags in separate label software, either 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a to 2e and the early print test done 2026-12-09 |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a to 2e, 2f rotation and the early print test done 2026-12-09; 2f no-print zones next |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -152,7 +152,7 @@ Each piece is usable on its own:
 - **2c** Resize; exact position and size in a properties panel.
 - **2d** Font (name, size, bold), alignment, fixed text. Decide what happens when text doesn't fit: shrink to fit or cut.
 - **2e** Barcode element (Code 128; QR / DataMatrix decision).
-- **2f** Rotation (0, 90, 180, 270) and no-print zones, for fold-over tags (two wings joined by a tail; the back wing is usually turned 180°).
+- **2f** Rotation (0, 90, 180, 270) and no-print zones, for fold-over tags (two wings joined by a tail; the back wing is usually turned 180°). Built in two parts: rotation first, then the zones.
 - **2g** Design list: copy, set as default. (New, open, rename and delete came early, in 2a.) Deleting the default design must clear `LABEL_DEFAULT_DESIGN`.
 - **2h** Undo / redo, if wanted by then.
 
@@ -391,6 +391,39 @@ Decisions made while building:
 5. Double-click the barcode → its box doesn't change. Arrow keys, typed Left/Top/Width/Height and Remove work as for any element.
 6. Save, close, reopen → the barcode is kept.
 7. **Test Print** to the Epson, with a real item shown → in **Sell Items**, scan the printed barcode → that item is found. Try a wide barcode, then a narrow one with one-dot bars, to see what the scanner can read.
+
+### 2f, part 1: rotation built (2026-12-09, tested by the user the same day)
+
+- **Turn**, a new row in the Selected group: 0° (upright), 90° (reads down), 180° (upside down), 270° (reads up). It works for fields, fixed text and the item barcode.
+- **Remove** moved up, beside the element's name, so the Turn row fits without making the window taller.
+- **The box stays the box on the label**, as the store sees it; the text or bars are drawn turned inside it. A quarter turn (to or from 90° or 270°) turns the box with it, around its middle: width and height swap. A box longer than the label is high gets shorter, and it stays on the label. 0° to 180°, or 90° to 270°, keeps the box.
+- **Everything works turned**:
+  - Text that doesn't fit shrinks, then ends in "...", along its own length.
+  - Fitting (double-click) and growing (a bigger font, a longer text) keep the side the text starts from as before. The start is the box's top at 90°, its right side at 180° and its bottom at 270°.
+  - A barcode keeps whole printer dots: the tests read the exact bars at 90°, 180° and 270°.
+- How it's drawn: a turned element is drawn upright and turned into its box by a quarter-turn transform in Windows' drawing (advanced graphics mode), set for that element only. Upright elements are drawn exactly as before.
+- Code:
+  - `TLabelRotation`, `TLabelElement.Rotation`, `AlongMM` / `AcrossMM`, saved as `"rotation"` in degrees.
+  - `uLabelRender`: `ElementContentRect`, `ElementTransform` (pure), `DrawElement`.
+  - `TLabelDesignEditor.SetSelectedRotation`.
+- `RunLabelTests.ps1`: 1791 checks pass.
+
+Decisions made while building:
+
+- **Quarter turns only.** A design with any other angle is refused when opened, not drawn somewhere else.
+- **The design format stays 1.** A key added later must have a default (an element without `"rotation"` is upright), and no PawnPro without rotation was ever released to a store.
+- **Turned, "left-aligned" means "from the start of the text"**: at the top of the box at 90°, at its right side at 180°, at its bottom at 270°.
+
+### 2f rotation tests
+
+1. Select the price on the sample design → **Turn** shows "0° (upright)". Pick **90° (reads down)** → the price reads downwards, and its box is now tall and narrow around the same middle.
+2. Pick **180° (upside down)** → upside down; the box doesn't change shape. **270°** → reads upwards. **0°** → back as it was.
+3. Turn a long text (the Description) to 90° → its box is no taller than the label, and the text shrinks to fit or ends with "...".
+4. With a turned text: make the font bigger → the box grows along the text from where it starts. Double-click → the box fits the text again.
+5. Add an **Item barcode**, turn it 90° and make its box tall (along the wing) → the bars run across the tag, wider than when it was flat on a 12 mm wing.
+6. Move, resize and type Left/Top/Width/Height on a turned element → as for any other.
+7. Save, close, reopen → the turns are kept.
+8. **Test Print** to the Epson (or PDF) → the turned text and barcode print as on screen. Scan the turned barcode in **Sell Items**.
 
 ## Step 3: printing
 
