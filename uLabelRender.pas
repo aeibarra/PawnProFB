@@ -49,6 +49,7 @@ const
   // What the designer calls the elements that are not item fields.
   LabelFixedTextCaption = 'Fixed text';
   LabelBarcodeCaption = 'Item barcode';
+  LabelZoneCaption = 'No-print zone';
 
 type
   { How millimetres become pixels on one surface. }
@@ -169,12 +170,15 @@ type
     ldoHints,            // what a tag would leave blank says why (designer only): a field
                          // with no value shows its name in grey, a barcode that can't be
                          // drawn says why in red
-    ldoEdgeFrame);       // a thin black frame just inside the label's edge (test prints)
+    ldoEdgeFrame,        // a thin black frame just inside the label's edge (test prints)
+    ldoZones);           // no-print zones shown shaded and hatched (designer only)
   TLabelDrawOptions = set of TLabelDrawOption;
 
 { Draws ADesign with AValues. The label is filled white and nothing is drawn
-  outside it. The canvas's clipping is left as it was; its font, pen and
-  brush are changed, so a caller sets its own before drawing anything else. }
+  outside it, nor inside a no-print zone: whatever reaches into a zone is cut
+  off there, on screen as on paper (the edge frame too). The canvas's
+  clipping is left as it was; its font, pen and brush are changed, so a
+  caller sets its own before drawing anything else. }
 procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValues;
   const AScale: TLabelScale; AOptions: TLabelDrawOptions);
 
@@ -299,6 +303,8 @@ begin
       exit(AElement.Text);
     lekBarcode:
       FieldId := LabelFieldItemNumber;
+    lekZone:
+      exit('');
   else
     FieldId := AElement.FieldId;
   end;
@@ -313,6 +319,7 @@ begin
   case AElement.Kind of
     lekText:    Result := LabelFixedTextCaption;
     lekBarcode: Result := LabelBarcodeCaption;
+    lekZone:    Result := LabelZoneCaption;
   else
     Result := LabelFieldCaption(AElement.FieldId);
   end;
@@ -587,6 +594,8 @@ var
   XForm: TXForm;
   DC: HDC;
 begin
+  if AElement.Kind = lekZone then
+    exit;   // never drawn: DrawLabel keeps everything else out of it
   Text := ElementText(AElement, AValues);
   if (Text = '') and not ((ldoHints in AOptions) and (AElement.Kind in [lekField, lekBarcode])) then
     exit;   // nothing on the tag
@@ -630,6 +639,31 @@ begin
   ACanvas.Rectangle(R);
 end;
 
+// A no-print zone as the designer shows it: shaded and hatched, so it can't
+// be taken for part of the tag. Never on paper.
+procedure DrawZone(ACanvas: TCanvas; AElement: TLabelElement; const AScale: TLabelScale);
+const
+  ZoneShade = $00EBEBEB;
+  ZoneHatch = $00A0A0A0;
+var
+  R: TRect;
+  DC: HDC;
+  Hatch: HBRUSH;
+begin
+  R := ElementRect(AScale, AElement);
+  // Straight to GDI: a hatched brush fills the gaps between its lines with
+  // the background colour, which TCanvas would set to its own.
+  DC := ACanvas.Handle;
+  Hatch := CreateHatchBrush(HS_BDIAGONAL, ZoneHatch);
+  try
+    SetBkMode(DC, OPAQUE);
+    SetBkColor(DC, ZoneShade);
+    Winapi.Windows.FillRect(DC, R, Hatch);
+  finally
+    DeleteObject(Hatch);
+  end;
+end;
+
 // Four bars inside the label's edge, filled, so the line is exactly as thick
 // as asked and never outside the label.
 procedure DrawEdgeFrame(ACanvas: TCanvas; const ALabelR: TRect; const AScale: TLabelScale);
@@ -650,8 +684,8 @@ end;
 procedure DrawLabel(ACanvas: TCanvas; ADesign: TLabelDesign; AValues: TLabelValues;
   const AScale: TLabelScale; AOptions: TLabelDrawOptions);
 var
-  LabelR: TRect;
-  SavedDC: Integer;
+  LabelR, ZoneR: TRect;
+  SavedDC, PrintedDC: Integer;
   E: TLabelElement;
 begin
   LabelR := LabelRect(AScale, ADesign);
@@ -664,15 +698,35 @@ begin
     // Nothing is drawn outside the label, as on the paper.
     IntersectClipRect(ACanvas.Handle, LabelR.Left, LabelR.Top, LabelR.Right, LabelR.Bottom);
 
-    for E in ADesign.Elements do
-      DrawElement(ACanvas, E, AValues, AScale, AOptions);
+    if ldoZones in AOptions then
+      for E in ADesign.Elements do
+        if E.Kind = lekZone then
+          DrawZone(ACanvas, E, AScale);
+
+    // Nor inside a no-print zone: everything that would print is cut off at
+    // its edge. The designer's frames, after, are not.
+    PrintedDC := SaveDC(ACanvas.Handle);
+    try
+      for E in ADesign.Elements do
+        if E.Kind = lekZone then
+          begin
+            ZoneR := ElementRect(AScale, E);
+            ExcludeClipRect(ACanvas.Handle, ZoneR.Left, ZoneR.Top, ZoneR.Right, ZoneR.Bottom);
+          end;
+
+      for E in ADesign.Elements do
+        DrawElement(ACanvas, E, AValues, AScale, AOptions);
+
+      if ldoEdgeFrame in AOptions then
+        DrawEdgeFrame(ACanvas, LabelR, AScale);
+    finally
+      RestoreDC(ACanvas.Handle, PrintedDC);
+      ACanvas.Refresh;   // as below
+    end;
 
     if ldoElementFrames in AOptions then
       for E in ADesign.Elements do
         DrawElementFrame(ACanvas, E, AScale);
-
-    if ldoEdgeFrame in AOptions then
-      DrawEdgeFrame(ACanvas, LabelR, AScale);
   finally
     RestoreDC(ACanvas.Handle, SavedDC);
     // RestoreDC put the old GDI objects back behind TCanvas's back: make it

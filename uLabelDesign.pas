@@ -46,7 +46,10 @@ type
 
   // lekBarcode: the item's barcode (its item number, as the sale screens
   // read it), drawn by uLabelRender; its font is not used.
-  TLabelElementKind = (lekField, lekText, lekBarcode);
+  // lekZone: a no-print zone. Nothing prints inside it, whatever is placed
+  // there (the tail of a barbell tag, say); the designer shows it hatched.
+  // Not drawn itself, not turned; no font.
+  TLabelElementKind = (lekField, lekText, lekBarcode, lekZone);
   TLabelTextAlign = (ltaLeft, ltaCenter, ltaRight);
   // How an element is turned on the label, clockwise: lr90 reads downwards,
   // lr180 upside down (the back wing of a fold-over tag), lr270 upwards.
@@ -108,6 +111,9 @@ type
       width, or the height when turned sideways), and across them. }
     function AlongMM: Double;
     function AcrossMM: Double;
+    { Fields and fixed text: a font, a size, bold and alignment apply. A
+      barcode and a zone have none. }
+    function HasFont: Boolean;
   end;
 
   TLabelDesign = class
@@ -126,9 +132,11 @@ type
     function AddText(const AText: string;
       const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
     function AddBarcode(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+    function AddZone(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
     { The index of the element at a point (millimetres from the label's
       top-left corner), counting AToleranceMM around each element; the one
-      drawn on top when several are there. -1 when none is. }
+      drawn on top when several are there. No-print zones count last, so a
+      field over a zone is found before the zone. -1 when none is. }
     function ElementAt(const AXMM, AYMM, AToleranceMM: Double): Integer;
     { The layout (size and elements) as JSON, without the name. }
     function ToJSON: string;
@@ -169,7 +177,7 @@ uses
   System.Math, System.JSON, uLabelFields, uLabelUnits;
 
 const
-  KindNames: array[TLabelElementKind] of string = ('field', 'text', 'barcode');
+  KindNames: array[TLabelElementKind] of string = ('field', 'text', 'barcode', 'zone');
   AlignNames: array[TLabelTextAlign] of string = ('left', 'center', 'right');
   Degrees: array[TLabelRotation] of Integer = (0, 90, 180, 270);
 
@@ -244,6 +252,11 @@ begin
     Result := FWidthMM
   else
     Result := FHeightMM;
+end;
+
+function TLabelElement.HasFont: Boolean;
+begin
+  Result := FKind in [lekField, lekText];
 end;
 
 function TLabelElement.GetBounds: TLabelBounds;
@@ -327,19 +340,30 @@ begin
   FElements.Add(Result);
 end;
 
+function TLabelDesign.AddZone(const ALeftMM, ATopMM, AWidthMM, AHeightMM: Double): TLabelElement;
+begin
+  Result := TLabelElement.Create(lekZone);
+  Result.Bounds := LabelBounds(ALeftMM, ATopMM, AWidthMM, AHeightMM);
+  FElements.Add(Result);
+end;
+
 function TLabelDesign.ElementAt(const AXMM, AYMM, AToleranceMM: Double): Integer;
 var
   i: Integer;
   E: TLabelElement;
+  Zones: Boolean;
 begin
-  // Elements are drawn in list order, so the last one is on top.
-  for i := FElements.Count - 1 downto 0 do
-    begin
-      E := FElements[i];
-      if (AXMM >= E.LeftMM - AToleranceMM) and (AXMM <= E.LeftMM + E.WidthMM + AToleranceMM) and
-         (AYMM >= E.TopMM - AToleranceMM) and (AYMM <= E.TopMM + E.HeightMM + AToleranceMM) then
-        exit(i);
-    end;
+  // Elements are drawn in list order, so the last one is on top. Zones are
+  // looked at only after everything else.
+  for Zones in [False, True] do
+    for i := FElements.Count - 1 downto 0 do
+      begin
+        E := FElements[i];
+        if ((E.Kind = lekZone) = Zones) and
+           (AXMM >= E.LeftMM - AToleranceMM) and (AXMM <= E.LeftMM + E.WidthMM + AToleranceMM) and
+           (AYMM >= E.TopMM - AToleranceMM) and (AYMM <= E.TopMM + E.HeightMM + AToleranceMM) then
+          exit(i);
+      end;
   Result := -1;
 end;
 
@@ -378,11 +402,15 @@ begin
         Item.AddPair('topMM', MMNumber(E.TopMM));
         Item.AddPair('widthMM', MMNumber(E.WidthMM));
         Item.AddPair('heightMM', MMNumber(E.HeightMM));
-        Item.AddPair('font', E.FontName);
-        Item.AddPair('sizePt', MMNumber(E.FontSize));
-        Item.AddPair('bold', TJSONBool.Create(E.Bold));
-        Item.AddPair('align', AlignNames[E.Align]);
-        Item.AddPair('rotation', TJSONNumber.Create(Degrees[E.Rotation]));
+        if E.HasFont then
+          begin
+            Item.AddPair('font', E.FontName);
+            Item.AddPair('sizePt', MMNumber(E.FontSize));
+            Item.AddPair('bold', TJSONBool.Create(E.Bold));
+            Item.AddPair('align', AlignNames[E.Align]);
+          end;
+        if E.Kind <> lekZone then
+          Item.AddPair('rotation', TJSONNumber.Create(Degrees[E.Rotation]));
       end;
     Result := Root.ToJSON;
   finally
@@ -473,7 +501,8 @@ begin
     Result.FontSize := ReadNumber(AObj, 'sizePt', DefaultLabelFontSize);
     Result.Bold := ReadBool(AObj, 'bold', False);
     Result.Align := AlignFromName(ReadText(AObj, 'align', AlignNames[ltaLeft]));
-    Result.Rotation := RotationFromDegrees(ReadNumber(AObj, 'rotation', 0));
+    if Kind <> lekZone then   // a zone is never turned
+      Result.Rotation := RotationFromDegrees(ReadNumber(AObj, 'rotation', 0));
 
     if (Result.WidthMM <= 0) or (Result.HeightMM <= 0) then
       Fail('an element has no width or height.');

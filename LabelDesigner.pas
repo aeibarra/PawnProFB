@@ -231,15 +231,19 @@ const
   SampleItemText = 'Sample values. Type an item number to see a real item.';
 
   // The field list: fixed text (starting as NewTextDefault), the barcode,
-  // then the item fields.
+  // a no-print zone, then the item fields.
   FixedTextIndex = 0;
   BarcodeIndex = 1;
-  FirstFieldIndex = 2;
+  ZoneIndex = 2;
+  FirstFieldIndex = 3;
   NewTextDefault = 'Text';
   // A new barcode's box: bars of about this width (in whole dots of the
   // tag printer), and this tall.
   NewBarcodeBarMM = 0.25;
   NewBarcodeHeightMM = 5;
+  // A new no-print zone: a strip this wide, as tall as the label (a tag's
+  // tail, say).
+  NewZoneWidthMM = 10;
 
 { The dots per inch barcodes are shown with: this PC's item tag printer's,
   or a common tag printer's when it has none, it is not installed, or its
@@ -275,6 +279,7 @@ begin
   FFields := LabelFields;
   lbFields.Items.Add(LabelFixedTextCaption);
   lbFields.Items.Add(LabelBarcodeCaption);
+  lbFields.Items.Add(LabelZoneCaption);
   for Info in FFields do
     lbFields.Items.Add(Info.Caption);
   FFontNames := LabelFontNames;
@@ -705,7 +710,7 @@ var
 begin
   Result := True;
   Elem := FEditor.Selected;
-  if (Elem = nil) or (Elem.Kind = lekBarcode) then   // a barcode has no font
+  if (Elem = nil) or not Elem.HasFont then   // a barcode or a zone has no font
     exit;
 
   if not FindFontName(cbFont.Text, FontName) then
@@ -961,10 +966,11 @@ var
 begin
   Elem := FEditor.Selected;
   Has := Elem <> nil;
-  HasFont := Has and (Elem.Kind <> lekBarcode);
+  HasFont := Has and Elem.HasFont;
   for Control in TArray<TControl>.Create(edElemLeft, edElemTop, edElemWidth, edElemHeight,
-                                         cbTurn, btnRemove) do
+                                         btnRemove) do
     Control.Enabled := Has;
+  cbTurn.Enabled := Has and (Elem.Kind <> lekZone);   // a zone is not turned
   for Control in TArray<TControl>.Create(cbFont, cbSize, btnBold, btnAlignLeft, btnAlignCenter,
                                          btnAlignRight) do
     Control.Enabled := HasFont;
@@ -983,7 +989,10 @@ begin
     end;
 
   lblSelected.Caption := ElementCaption(Elem);
-  cbTurn.ItemIndex := Ord(Elem.Rotation);
+  if cbTurn.Enabled then
+    cbTurn.ItemIndex := Ord(Elem.Rotation)
+  else
+    cbTurn.ItemIndex := -1;
   if Elem.Kind = lekText then
     edElemText.Text := Elem.Text
   else
@@ -994,7 +1003,7 @@ begin
   edElemHeight.Text := FormatLength(Elem.HeightMM, FUnit);
   if not HasFont then
     begin
-      // A barcode: always centred, in no font.
+      // A barcode (always centred) or a zone: no font.
       cbFont.Text := '';
       cbSize.Text := '';
       btnBold.Down := False;
@@ -1018,7 +1027,8 @@ end;
   A field is sized to its sample value in the default font, and the arrow
   keys move it straight away. Fixed text starts as "Text", selected in the
   Text box for the store to type over. A barcode is sized for the sample
-  item number in bars of about NewBarcodeBarMM. }
+  item number in bars of about NewBarcodeBarMM. A no-print zone is a strip
+  NewZoneWidthMM wide, the label's height. }
 procedure TfrmLabelDesigner.AddListItemAt(AListIndex: Integer; const AXMM, AYMM: Double);
 var
   Info: TLabelFieldInfo;
@@ -1043,6 +1053,11 @@ begin
         Dots := Max(1, Round(NewBarcodeBarMM * FBarDpi / MMPerInch));
         FEditor.AddBarcode(AXMM, AYMM, BarcodeWidthMM(Length(Modules), Dots, FBarDpi),
                            NewBarcodeHeightMM);
+        FocusCanvas;
+      end;
+    ZoneIndex:
+      begin
+        FEditor.AddZone(AXMM, AYMM, NewZoneWidthMM, FEditor.Design.HeightMM);
         FocusCanvas;
       end;
   else
@@ -1138,14 +1153,14 @@ begin
 end;
 
 // The box fits the element's sample text in its own font, as when it was
-// added. A barcode keeps its box.
+// added. A barcode or a zone keeps its box.
 procedure TfrmLabelDesigner.FitSelected;
 var
   Elem: TLabelElement;
   TextW, TextH: Double;
 begin
   Elem := FEditor.Selected;
-  if (Elem = nil) or (Elem.Kind = lekBarcode) then
+  if (Elem = nil) or not Elem.HasFont then
     exit;
   MeasureLabelText(Elem.FontName, Elem.FontSize, Elem.Bold, ElementSampleText(Elem), TextW, TextH);
   FEditor.FitSelectedToText(TextW, TextH);
@@ -1392,7 +1407,7 @@ begin
                   FEditor.Design.WidthMM, FEditor.Design.HeightMM, FUnit,
                   ScreenPx(RulerBandAt96), ScreenPx(RulerFontAt96));
   DrawLabel(pbLabel.Canvas, FEditor.Design, FValues, Scale,
-            [ldoLabelOutline, ldoElementFrames, ldoHints]);
+            [ldoLabelOutline, ldoElementFrames, ldoHints, ldoZones]);
   if FEditor.Selected <> nil then
     DrawSelection(pbLabel.Canvas, Scale, FEditor.Selected, ScreenPx(HandleSizeAt96));
 end;

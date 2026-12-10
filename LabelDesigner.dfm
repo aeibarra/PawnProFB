@@ -125,7 +125,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       Left = 12
       Top = 4
       Width = 160
-      Height = 100
+      Height = 136
       Margins.Left = 12
       Margins.Top = 4
       Margins.Right = 8
@@ -134,7 +134,7 @@ object frmLabelDesigner: TfrmLabelDesigner
       Caption =
         'Drag an entry onto the label, or double-click it. Fixed text is ' +
         'the same on every tag. The barcode is the item number, for the s' +
-        'canner.'
+        'canner. Nothing prints in a no-print zone.'
       WordWrap = True
     end
     object lblCanvasHint: TLabel
@@ -163,9 +163,9 @@ object frmLabelDesigner: TfrmLabelDesigner
     object lbFields: TListBox
       AlignWithMargins = True
       Left = 12
-      Top = 110
+      Top = 146
       Width = 160
-      Height = 290
+      Height = 254
       Margins.Left = 12
       Margins.Top = 0
       Margins.Right = 8

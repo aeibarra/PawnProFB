@@ -1,6 +1,6 @@
 # Price tag system (plan)
 
-Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones next (to start 2026-12-10).
+Saved 2026-12-08. Status: step 1, 2a and 2b tested and committed 2026-12-09 on branch `feature/price-tags`; 2c (with the double-click fit) tested and committed 2026-12-09; the early print test tested and committed 2026-12-09 (size right; the Epson's paper corner 1.6 mm off its driver's); 2d (fonts, alignment, fixed text, text that doesn't fit) tested and committed 2026-12-09; 2e (barcode, Code 128) tested and committed 2026-12-09; 2f split in two: rotation tested and committed 2026-12-09; no-print zones tested and committed 2026-12-10; 2g (copy a design, the default design) next.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Today the stores design and print their tags in separate label software, either 
 | # | Step | Needs a label printer? | Status |
 |---|---|---|---|
 | 1 | Foundation: design model, drawing code, item data, design storage, test screen | No | Done 2026-12-09 |
-| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a to 2e, 2f rotation and the early print test done 2026-12-09; 2f no-print zones next |
+| 2 | Designer, in small usable pieces | No (early test print to the Epson or to PDF) | 2a to 2f and the early print test done (2f zones 2026-12-10); 2g next |
 | 3 | Printing: label printer through the driver, Test Print | **Yes** (borrowed) | |
 | 4 | Label queue: what needs a tag, print log, reprint, Receive Stock and Items screen | Yes | |
 
@@ -48,10 +48,10 @@ All label units start with `uLabel` so they sort together.
 
 | Unit | What it holds | Uses | Never uses |
 |---|---|---|---|
-| `uLabelDesign.pas` | `TLabelDesign` (name, width and height in mm, no-print zones, elements) and `TLabelElement` (kind, field, position, size, font, alignment, rotation). JSON save and load | System units only | VCL, database |
+| `uLabelDesign.pas` | `TLabelDesign` (name, width and height in mm, elements) and `TLabelElement` (kind: field, fixed text, barcode or no-print zone; field, position, size, font, alignment, rotation). JSON save and load | System units only | VCL, database |
 | `uLabelFields.pas` | The list of item fields a label can show: id, caption for the designer, sample value. `TLabelValues`: field id → text, for one item | System units only | VCL, database |
 | `uLabelBarcode.pas` | Barcode encoding: turns a value into bars (Code 128, built in 2e). A 2D code (QR / DataMatrix) would be added here as its own function | System units only | VCL, database |
-| `uLabelRender.pas` | Draws a design + values onto a `TCanvas` at a given DPI and zoom. Designer mode also draws guides (no-print zones, selection) | Design, fields, barcode, `Vcl.Graphics` | Database, forms |
+| `uLabelRender.pas` | Draws a design + values onto a `TCanvas` at a given DPI and zoom. Nothing is drawn inside a no-print zone. Designer mode also draws guides (zones shaded, frames, selection) | Design, fields, barcode, `Vcl.Graphics` | Database, forms |
 | `uLabelItemData.pas` | Reads one or many items and fills `TLabelValues` (joins the J lookups, formats price and weight) | Fields, `DM.ConnFB` | Forms, drawing |
 | `uLabelDesignStore.pas` | Lists, loads, saves, copies and deletes designs in `LABEL_DESIGNS`; the store's default design | Design, `DM.ConnFB` | Forms, drawing |
 | `uLabelUnits.pas` | Inches / millimetres: conversion, how lengths show in the boxes, reading typed lengths | System units only | VCL, database |
@@ -67,6 +67,7 @@ All label units start with `uLabel` so they sort together.
 - **Field:** a value from the item (price, description, ...).
 - **Text:** fixed text typed by the store (a store name, "14K", "Thank you").
 - **Barcode:** the item's barcode.
+- **No-print zone** (2f): nothing prints inside it, such as a tag's tail.
 
 Lines and boxes come later, only if a store needs them.
 
@@ -424,6 +425,37 @@ Decisions made while building:
 6. Move, resize and type Left/Top/Width/Height on a turned element → as for any other.
 7. Save, close, reopen → the turns are kept.
 8. **Test Print** to the Epson (or PDF) → the turned text and barcode print as on screen. Scan the turned barcode in **Sell Items**.
+
+### 2f, part 2: no-print zones built (2026-12-10, tested by the user the same day)
+
+- **No-print zone**, a new entry in the field list, after Item barcode. Drag it onto the label or double-click it: a strip 10 mm wide, as tall as the label, centred where it lands. It moves, resizes, takes a typed box and is removed like any field.
+- **Nothing prints inside a zone**, on screen or on paper. Any part of a field, fixed text or barcode that reaches into it is cut off at its edge, and so is the test print's edge frame. This is the user's choice (2026-12-10): cut it out, rather than warn or push the element out of the zone.
+- **The designer shows a zone shaded and hatched**; the zone itself never prints. The dotted frames are not cut, so the store still sees where a box runs under a zone.
+- **A zone has no font, alignment or turn**: those controls are off while it is selected, and double-click does nothing to it.
+- **Clicking where a field and a zone overlap picks the field**, wherever each is in the list.
+- Code:
+  - `lekZone`, saved as `"kind":"zone"` with its box only.
+  - `TLabelDesign.AddZone` and `TLabelElement.HasFont` (true for fields and fixed text).
+  - `uLabelRender.DrawLabel` cuts the zones out of everything that prints (`ExcludeClipRect`), then draws the designer's frames. The `ldoZones` option shades the zones.
+  - `TLabelDesignEditor.AddZone`.
+  - Font, size, bold and alignment are now saved only for fields and fixed text, and the turn for everything except zones. A barcode used to save an unused font; designs read the same either way.
+- `RunLabelTests.ps1`: 1843 checks pass.
+
+Decisions made while building:
+
+- **A zone is an element**, not a separate list on the design. It moves, resizes and is removed by the same code and the same screen as everything else.
+- **The design format stays 1.** No store has the designer yet. A PawnPro from before zones refuses a design that has one ("Update PawnPro on this PC") rather than printing on the tail.
+
+### 2f zone tests
+
+1. Open the sample design and double-click **No-print zone**. A hatched grey strip appears in the middle, as tall as the label. The Selected box says "No-print zone"; Font, Size, Bold, the alignment buttons and Turn are greyed out.
+2. Drag the zone over the price. The part of the price under it disappears, but its dotted box still shows across the zone.
+3. Drag the zone across a barcode. The bars under it disappear (a cut barcode won't scan: move one or the other).
+4. Click where the price and the zone overlap: the price is selected. Click the zone where nothing else is: the zone is selected.
+5. Resize the zone with its handles, type its Left/Top/Width/Height, nudge it with the arrow keys, then press Delete. Each works as for any field.
+6. Double-click the zone: nothing changes.
+7. Save, close and reopen: the zone is where it was.
+8. **Test Print**: nothing prints inside the zone (the frame stops at it too), and the zone itself doesn't print.
 
 ## Step 3: printing
 

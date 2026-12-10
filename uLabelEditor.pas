@@ -47,6 +47,7 @@ type
       out AWidthMM, AHeightMM: Double);
     function NewElementBounds(const ACentreXMM, ACentreYMM, ATextWidthMM, ATextHeightMM: Double): TLabelBounds;
     function CentredOnLabel(const ACentreXMM, ACentreYMM, AWidthMM, AHeightMM: Double): TLabelBounds;
+    function NewBoxBounds(const ACentreXMM, ACentreYMM, AWidthMM, AHeightMM: Double): TLabelBounds;
     procedure SelectAdded;
     function BoxAroundText(AElement: TLabelElement; const AWidthMM, AHeightMM: Double): TLabelBounds;
     procedure GrowSelectedToText(const ATextWidthMM, ATextHeightMM: Double);
@@ -93,6 +94,9 @@ type
       still fit, but no more than the label; centred on the point and kept
       on the label. }
     function AddBarcode(const ACentreXMM, ACentreYMM, AWidthMM, AHeightMM: Double): TLabelElement;
+    { Adds a no-print zone and selects it, sized and placed as AddBarcode
+      places a barcode. }
+    function AddZone(const ACentreXMM, ACentreYMM, AWidthMM, AHeightMM: Double): TLabelElement;
     { Moves the selected element; it stays on the label (at its top-left
       corner if it is bigger than the label). Nothing selected: nothing. }
     procedure MoveSelectedTo(const ALeftMM, ATopMM: Double);
@@ -114,7 +118,7 @@ type
       tall as the text is long. The text stays where it is on the label: the
       box keeps the side the text starts from, its middle or the side it
       ends at, as the text is aligned, and its middle across the text; it is
-      kept on the label. A barcode has no text: nothing happens. }
+      kept on the label. A barcode or a zone has no text: nothing happens. }
     procedure FitSelectedToText(const ATextWidthMM, ATextHeightMM: Double);
 
     { Changes the selected fixed text (a field has none: nothing happens).
@@ -127,16 +131,17 @@ type
       half point) and bold. ATextWidthMM x ATextHeightMM is its text measured
       in the new font; the box grows to fit it as in SetSelectedText. Raises
       ELabelDesignError, and changes nothing, for a blank name or a size out
-      of range. A barcode has no font: nothing happens. }
+      of range. A barcode or a zone has no font: nothing happens. }
     procedure SetSelectedFont(const AFontName: string; const AFontSize: Double; ABold: Boolean;
       const ATextWidthMM, ATextHeightMM: Double);
     { Where the text sits across its box; the box stays. A barcode is
-      always centred: nothing happens. }
+      always centred, a zone has no text: nothing happens. }
     procedure SetSelectedAlign(AAlign: TLabelTextAlign);
     { Turns the selected element (a barcode too). A quarter turn more or
       less turns its box with it, around the box's middle: width and height
       swap, but no more than the label (a box longer than the label is high
-      gets shorter), and the box stays on the label. }
+      gets shorter), and the box stays on the label. A zone is not turned:
+      nothing happens. }
     procedure SetSelectedRotation(ARotation: TLabelRotation);
 
     { Removes the selected element; nothing is selected afterwards. }
@@ -371,11 +376,32 @@ var
 begin
   if FDesign = nil then
     exit(nil);
-  B := CentredOnLabel(ACentreXMM, ACentreYMM,
-                      Min(Max(RoundUpToTenth(AWidthMM), LabelMinElementSizeMM), FDesign.WidthMM),
-                      Min(Max(RoundUpToTenth(AHeightMM), LabelMinElementSizeMM), FDesign.HeightMM));
+  B := NewBoxBounds(ACentreXMM, ACentreYMM, AWidthMM, AHeightMM);
   Result := FDesign.AddBarcode(B.LeftMM, B.TopMM, B.WidthMM, B.HeightMM);
   SelectAdded;
+end;
+
+function TLabelDesignEditor.AddZone(const ACentreXMM, ACentreYMM,
+  AWidthMM, AHeightMM: Double): TLabelElement;
+var
+  B: TLabelBounds;
+begin
+  if FDesign = nil then
+    exit(nil);
+  B := NewBoxBounds(ACentreXMM, ACentreYMM, AWidthMM, AHeightMM);
+  Result := FDesign.AddZone(B.LeftMM, B.TopMM, B.WidthMM, B.HeightMM);
+  SelectAdded;
+end;
+
+// A new box of a size the caller chose: rounded up to a tenth of a
+// millimetre, at least the smallest box and at most the label, centred on
+// the point, on the label.
+function TLabelDesignEditor.NewBoxBounds(const ACentreXMM, ACentreYMM,
+  AWidthMM, AHeightMM: Double): TLabelBounds;
+begin
+  Result := CentredOnLabel(ACentreXMM, ACentreYMM,
+                           Min(Max(RoundUpToTenth(AWidthMM), LabelMinElementSizeMM), FDesign.WidthMM),
+                           Min(Max(RoundUpToTenth(AHeightMM), LabelMinElementSizeMM), FDesign.HeightMM));
 end;
 
 // A new element's box: its text plus some room, centred on the point, on
@@ -573,7 +599,7 @@ var
   W, H: Double;
 begin
   E := Selected;
-  if (E = nil) or (E.Kind = lekBarcode) then
+  if (E = nil) or not E.HasFont then
     exit;
   SizeForText(ATextWidthMM, ATextHeightMM, E.Rotation, W, H);
   ApplySelectedBounds(BoxAroundText(E, W, H));
@@ -619,7 +645,7 @@ var
   Size: Double;
 begin
   E := Selected;
-  if (E = nil) or (E.Kind = lekBarcode) then
+  if (E = nil) or not E.HasFont then
     exit;
   Name := Trim(AFontName);
   if Name = '' then
@@ -645,7 +671,7 @@ var
   E: TLabelElement;
 begin
   E := Selected;
-  if (E = nil) or (E.Kind = lekBarcode) or (E.Align = AAlign) then
+  if (E = nil) or not E.HasFont or (E.Align = AAlign) then
     exit;
   E.Align := AAlign;
   Changed(True);
@@ -657,7 +683,7 @@ var
   W, H: Double;
 begin
   E := Selected;
-  if (E = nil) or (E.Rotation = ARotation) then
+  if (E = nil) or (E.Kind = lekZone) or (E.Rotation = ARotation) then
     exit;
   if IsSideways(ARotation) <> IsSideways(E.Rotation) then
     begin

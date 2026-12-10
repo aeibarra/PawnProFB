@@ -7,8 +7,8 @@
   selecting, moving, resizing and removing elements, fonts, alignment and
   fixed text), text too long for its box, the printer's page and fit
   warnings (uLabelPage), barcodes (uLabelBarcode: Code 128, checked
-  against reportlab's tables; bars in whole printer dots), and turned
-  elements (2f). Run after any change to the uLabel* units:
+  against reportlab's tables; bars in whole printer dots), turned
+  elements and no-print zones (2f). Run after any change to the uLabel* units:
     .\Tools\Tests\RunLabelTests.ps1
   No database needed. }
 
@@ -2512,6 +2512,237 @@ begin
   end;
 end;
 
+{ ---- 2f: no-print zones ---- }
+
+procedure ZoneSaved;
+var
+  A, B: TLabelDesign;
+  Z: TLabelElement;
+  Json: string;
+  Values: TLabelValues;
+begin
+  A := TLabelDesign.Create;
+  B := TLabelDesign.Create;
+  Values := CreateSampleLabelValues;
+  try
+    A.AddZone(40, 0, 10.5, 12.7);
+    Json := A.ToJSON;
+    Check(Pos('"kind":"zone"', Json) > 0, 'zone: saved as a zone');
+    Check(Pos('"font"', Json) = 0, 'zone: no font saved');
+    Check(Pos('"rotation"', Json) = 0, 'zone: no turn saved');
+    B.LoadFromJSON(Json);
+    CheckInt(B.Elements.Count, 1, 'zone: read back');
+    Z := B.Elements[0];
+    Check(Z.Kind = lekZone, 'zone: read back as a zone');
+    Check(SameValue(Z.LeftMM, 40) and SameValue(Z.TopMM, 0) and
+          SameValue(Z.WidthMM, 10.5) and SameValue(Z.HeightMM, 12.7), 'zone: its box read back');
+    CheckText(B.ToJSON, Json, 'zone: save, load, save: the same');
+
+    // What it is called and shows.
+    Check(not Z.HasFont, 'zone: no font');
+    CheckText(ElementCaption(Z), 'No-print zone', 'called "No-print zone"');
+    CheckText(ElementText(Z, Values), '', 'zone: no value');
+    CheckText(ElementSampleText(Z), '', 'zone: no sample');
+
+    B.LoadFromJSON('{"format":1,"widthMM":50,"heightMM":20,"elements":' +
+                   '[{"kind":"zone","widthMM":5,"heightMM":5,"rotation":90}]}');
+    Check(B.Elements[0].Rotation = lr0, 'zone: a turn in the file is ignored');
+
+    // Only fields and fixed text have a font, and only they save one.
+    A.Elements.Clear;
+    Check(A.AddField(LabelFieldPrice, 0, 0, 5, 3).HasFont, 'a field has a font');
+    Check(A.AddText('Hi', 0, 0, 5, 3).HasFont, 'fixed text has a font');
+    Check(not A.AddBarcode(0, 0, 20, 5).HasFont, 'a barcode has none');
+    A.Elements.Delete(0);
+    A.Elements.Delete(0);
+    Json := A.ToJSON;
+    Check(Pos('"font"', Json) = 0, 'a barcode: no font saved');
+    Check(Pos('"rotation"', Json) > 0, 'a barcode: its turn saved');
+
+    // A field over a zone is found first, wherever each is in the list.
+    A.Elements.Clear;
+    A.WidthMM := 50;
+    A.HeightMM := 20;
+    A.AddField(LabelFieldPrice, 5, 5, 20, 5);
+    A.AddZone(15, 0, 10, 20);
+    CheckInt(A.ElementAt(18, 7, 0), 0, 'a field over a zone: the field');
+    CheckInt(A.ElementAt(18, 15, 0), 1, 'the zone alone: the zone');
+    CheckInt(A.ElementAt(40, 15, 0), -1, 'neither: none');
+    A.Elements.Move(1, 0);
+    CheckInt(A.ElementAt(18, 7, 0), 1, 'the zone first in the list: still the field');
+  finally
+    Values.Free;
+    B.Free;
+    A.Free;
+  end;
+end;
+
+procedure ZoneDrawing;
+var
+  Bmp, Before: TBitmap;
+  D: TLabelDesign;
+  Values: TLabelValues;
+  S: TLabelScale;
+  LabelR, ZoneR: TRect;
+  Text, Zone: TLabelElement;
+
+  procedure Redraw(AOptions: TLabelDrawOptions);
+  begin
+    Bmp.Canvas.Brush.Style := bsSolid;
+    Bmp.Canvas.Brush.Color := clFuchsia;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    DrawLabel(Bmp.Canvas, D, Values, S, AOptions);
+  end;
+
+  function CountIn(const ABox: TRect; AColor: TColor): Integer;
+  var
+    X, Y: Integer;
+  begin
+    Result := 0;
+    for Y := ABox.Top to ABox.Bottom - 1 do
+      for X := ABox.Left to ABox.Right - 1 do
+        if Bmp.Canvas.Pixels[X, Y] = AColor then
+          Inc(Result);
+  end;
+
+  function InkIn(const ABox: TRect): Integer;
+  begin
+    Result := ABox.Width * ABox.Height - CountIn(ABox, clWhite);
+  end;
+
+  // Pixels of the label outside ABox that are not as they were Before.
+  function ChangedOutside(const ABox: TRect): Integer;
+  var
+    X, Y: Integer;
+  begin
+    Result := 0;
+    for Y := LabelR.Top to LabelR.Bottom - 1 do
+      for X := LabelR.Left to LabelR.Right - 1 do
+        if not ABox.Contains(Point(X, Y)) and
+           (Bmp.Canvas.Pixels[X, Y] <> Before.Canvas.Pixels[X, Y]) then
+          Inc(Result);
+  end;
+
+var
+  X, Frame: Integer;
+begin
+  Bmp := TBitmap.Create;
+  Before := TBitmap.Create;
+  D := TLabelDesign.Create;
+  Values := CreateSampleLabelValues;         // item number 062086
+  try
+    Bmp.PixelFormat := pf24bit;
+    D.WidthMM := 40;
+    D.HeightMM := 10;
+    S := LabelScale(203, 1, Point(10, 10));
+    LabelR := LabelRect(S, D);
+    Bmp.SetSize(LabelR.Right + 10, LabelR.Bottom + 10);
+    // A long text across the top, the barcode across the bottom: both pass
+    // through 15 to 25 mm.
+    Text := D.AddText('WWWWWWWWWWWWWWWWWWWWWWWW', 1, 0.5, 38, 4);
+    D.AddBarcode(2, 5, 36, 4.5);
+    ZoneR := Rect(S.ToX(15), S.ToY(0), S.ToX(25), S.ToY(10));
+
+    Redraw([]);
+    Check(InkIn(ZoneR) > 0, 'zone: without one, the text and bars pass there');
+    Before.Assign(Bmp);
+
+    Zone := D.AddZone(15, 0, 10, 10);
+    Check(ElementRect(S, Zone) = ZoneR, 'zone: where expected');
+    Redraw([]);
+    CheckInt(InkIn(ZoneR), 0, 'zone: nothing printed inside it');
+    CheckInt(ChangedOutside(ZoneR), 0, 'zone: everything else printed as before');
+
+    D.Elements.Move(2, 0);
+    Redraw([]);
+    CheckInt(InkIn(ZoneR), 0, 'zone first in the list: still nothing inside it');
+    CheckInt(ChangedOutside(ZoneR), 0, 'zone first in the list: the rest as before');
+
+    Text.Rotation := lr180;
+    Redraw([]);
+    CheckInt(InkIn(ZoneR), 0, 'zone: a turned text is cut off too');
+    Text.Rotation := lr0;
+
+    Redraw([ldoEdgeFrame]);
+    CheckInt(InkIn(ZoneR), 0, 'zone: a test print''s frame stops at it');
+    CheckInt(Bmp.Canvas.Pixels[LabelR.Left, LabelR.Top], clBlack, 'zone: the frame is there elsewhere');
+
+    // The designer shades it; still nothing of the tag inside it.
+    Redraw([ldoZones]);
+    Check(CountIn(ZoneR, $00EBEBEB) > ZoneR.Width * ZoneR.Height div 2,
+          'zone: shaded light grey in the designer');
+    Check(CountIn(ZoneR, $00A0A0A0) > 0, 'zone: and hatched');
+    CheckInt(CountIn(ZoneR, clBlack), 0, 'zone: shaded, and nothing of the tag inside it');
+    CheckInt(ChangedOutside(ZoneR), 0, 'zone: outside it, the designer shows what prints');
+
+    // The designer's frames are not cut: the text's top edge crosses it.
+    Redraw([ldoElementFrames]);
+    Frame := 0;
+    for X := ZoneR.Left + 2 to ZoneR.Right - 3 do
+      if Bmp.Canvas.Pixels[X, S.ToY(0.5)] = clSilver then
+        Inc(Frame);
+    Check(Frame > 0, 'zone: the designer''s frames cross it');
+
+    // The canvas's clipping is left as it was.
+    Bmp.Canvas.Brush.Style := bsSolid;
+    Bmp.Canvas.Brush.Color := clBlack;
+    Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width, Bmp.Height));
+    CheckInt(CountIn(ZoneR, clBlack), ZoneR.Width * ZoneR.Height, 'zone: clipping restored afterwards');
+  finally
+    Values.Free;
+    D.Free;
+    Before.Free;
+    Bmp.Free;
+  end;
+end;
+
+procedure EditorZones;
+var
+  Ed: TLabelDesignEditor;
+  Counter: TChangeCounter;
+  E: TLabelElement;
+begin
+  Ed := TLabelDesignEditor.Create;
+  Counter := TChangeCounter.Create;
+  try
+    Ed.OnChange := Counter.Changed;
+    Check(Ed.AddZone(10, 5, 10, 5) = nil, 'no design: no zone added');
+    Ed.Open(TLabelDesign.Create, 1);                 // 55.88 x 12.7
+    Counter.Count := 0;
+    E := Ed.AddZone(50, 6, 10, 12.7);
+    Check((E <> nil) and (E.Kind = lekZone), 'a zone added');
+    CheckInt(Ed.SelectedIndex, 0, 'zone: selected');
+    CheckInt(Counter.Count, 1, 'zone: one event');
+    CheckNum(E.LeftMM, 45, 'zone: centred on the point');
+    CheckNum(E.TopMM, 0, 'zone: as tall as the label');
+    CheckNum(E.WidthMM, 10, 'zone: its width');
+    CheckNum(E.HeightMM, 12.7, 'zone: its height');
+    E := Ed.AddZone(55, 6, 10, 20);
+    CheckNum(E.LeftMM, 45.88, 'zone: kept on the label');
+    CheckNum(E.HeightMM, 12.7, 'zone: no taller than the label');
+
+    Counter.Count := 0;
+    Ed.SetSelectedFont('Tahoma', 12, True, 30, 6);
+    Ed.SetSelectedAlign(ltaRight);
+    Ed.FitSelectedToText(5, 3);
+    Ed.SetSelectedText('Hello', 10, 3);
+    Ed.SetSelectedRotation(lr90);
+    CheckInt(Counter.Count, 0, 'font, align, fit, text and turning: nothing happens to a zone');
+    Check(E.Rotation = lr0, 'a zone is not turned');
+    CheckNum(E.WidthMM, 10, 'zone: its box untouched');
+
+    Ed.MoveSelectedTo(0, 0);
+    CheckNum(E.LeftMM, 0, 'zone: moved like a field');
+    Ed.ResizeSelected(E.Bounds, [leRight], 5, 0);
+    CheckNum(E.WidthMM, 15, 'zone: resized like a field');
+    Ed.DeleteSelected;
+    CheckInt(Ed.Design.Elements.Count, 1, 'zone: removed like a field');
+  finally
+    Ed.Free;
+    Counter.Free;
+  end;
+end;
+
 begin
   try
     FieldList;
@@ -2562,6 +2793,9 @@ begin
     RotationTransform;
     RotationDrawing;
     EditorRotation;
+    ZoneSaved;
+    ZoneDrawing;
+    EditorZones;
     Writeln('PASS: ', Checks, ' checks');
   except
     on E: Exception do
